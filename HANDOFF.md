@@ -24,6 +24,10 @@ Opsional (konteks mendalam): `docs/07_REVIEW/00-RINGKASAN-KRITIK.md` (rekonsilia
 
 ## 2. Posisi project sekarang (terverifikasi)
 
+> **UPDATE 2026-11-25 (lanjutan):** `scripts/verify.ps1` sekarang **exit 0** (PASS=11, SKIP=0, FAIL=0).
+> Migrasi 54 tabel sukses, 45 RLS FORCE, 14 trigger, seeder jalan, Pest 8/8 lulus.
+> Commit `002e3df`. Tugas B-1..B-14 di §3 di bawah **sudah dikerjakan**; lihat §3a untuk sisa yang BELUM.
+
 ### Yang SUDAH selesai
 
 | Area | Status | Bukti |
@@ -99,6 +103,42 @@ Lihat `TODO.md` baris T13. Inti: auth + katalog + POS + stok + ledger + struk **
 
 ---
 
+## 3a. Status terbaru (2026-11-25, setelah commit `002e3df`)
+
+### Selesai & terbukti (jangan dikerjakan ulang)
+
+| Task | Bukti terverifikasi |
+|---|---|
+| B-1 .env → Postgres + role terpisah | `tableowner` = `konter_migrator` untuk 54 tabel; runtime `konter_app` |
+| B-2 Migrasi skema | 54 tabel di `public`; `migrate` + `migrate:rollback` dua-duanya PASS di `verify.ps1` |
+| B-3 RLS FORCE | `45 / 54` tabel `relforcerowsecurity = true`; 45 `pg_policies`; uji `SET ROLE konter_app` → 0 baris lintas tenant |
+| B-4 Trigger ledger & audit | 14 trigger. **INV-1 terbukti**: jurnal tak balance → COMMIT gagal `Journal entry ... is unbalanced: debit=1000.00 credit=900.00`, tanpa jejak (`scripts/sql/inv-01-journal-balance.sql`) |
+| B-5 Middleware tenant | `TenantMiddlewareTest` lulus: header `X-Tenant-Id` palsu diabaikan, `SET LOCAL` jalan |
+| B-6 Health endpoint | `HealthEndpointTest` 3/3 lulus (200 normal, 503 saat DB/Redis mati, tanpa stack trace) |
+| B-7 Seeder | accounts=25, roles=4, permissions=43, tenants=1 |
+| B-9 3 FAIL `verify.ps1` | Pint PASS, Larastan PASS, sanctum tanpa port 3000 |
+| B-10 CI | `.github/workflows/ci.yml` (252 baris) |
+| B-11 restore drill | `scripts/restore-drill.ps1` (286 baris) |
+| B-12/B-13 dokumen deployment | `deployment-guide.md` (256) + `backup-strategy.md` (217) |
+| B-14 Frontend shell | 9 route, `lib/money.ts` (BigInt, bukan `Number`), `money.test.ts` (74 baris), `tsc --noEmit` + `next build` PASS |
+| Redis auth | `requirepass` aktif, `protected-mode` tetap `yes`, healthcheck `PING` → healthy |
+
+### BELUM selesai (urutan prioritas)
+
+| # | Tugas | Kenapa penting | Definisi selesai |
+|---|---|---|---|
+| N-1 | **INV-2..INV-10 sebagai test Pest otomatis** (sekarang baru INV-1 yang dibuktikan manual via SQL) | Gate rilis butuh bukti mekanis di CI, bukan skrip manual | `vendor/bin/pest` memuat test INV-2..INV-10; semuanya hijau |
+| N-2 | **TenantIsolationTest berbasis matriks route** | Isolasi tanpa test = harapan | Test menelusuri `Route::getRoutes()`; route baru tanpa entri matriks → test gagal |
+| N-3 | **RlsBypassTest dengan `SET ROLE konter_app`** | Superuser menembus RLS; test tanpa `SET ROLE` = lulus palsu | Test membuktikan 0 baris lintas tenant sebagai `konter_app` |
+| N-4 | **Business rules §6 SPEC belum diimplementasi** | Yang ada baru fondasi: belum ada POS, cart, pembayaran sebagian, shift, EOD, piutang, produk digital | Story P0 modul D–J punya implementasi + test |
+| N-5 | **`tenants` & `permissions` tanpa FORCE RLS** — perlu paragraf penjelasan resmi di `database-design.md` §F | Ini pengecualian disengaja (katalog global), tapi belum terdokumentasi | Paragraf tertulis + alasan; bukan perubahan kode |
+| N-6 | **`.playwright-mcp/` artefak tool** sudah di `.gitignore`, tapi folder masih ada di disk | Bukan blocker; bersihkan bila perlu | Folder dihapus atau tetap di-ignore (pilih satu) |
+| N-7 | **`.env.example` frontend / CORS origin** belum dicek silang dengan origin dev aktual | CORS salah = cookie SPA tidak terkirim | Uji login dari browser dev benar-benar berhasil |
+| N-8 | **Docker Desktop mati sendiri setelah ~belasan menit idle** | Menggagalkan `verify.ps1` dengan error koneksi yang menyesatkan (terlihat seperti bug kode) | Aktifkan AutoStart/Resource Saver sesuai selera, atau catat di runbook: nyalakan Docker sebelum verifikasi |
+| N-9 | **Belum ada login/registrasi end-to-end** | `HealthEndpointTest` & `TenantMiddlewareTest` ada, tapi belum ada alur auth lengkap (Sanctum SPA) | Login → cookie + CSRF → akses `/api/v1/*` terbukti lewat test + browser |
+
+---
+
 ## 4. Perintah yang harus dijalankan agent baru lebih dulu
 
 ```powershell
@@ -131,6 +171,10 @@ docker exec konter-postgres psql -U konter_migrator -d konter -c "SELECT version
 | Agent `devops` gagal dispatch | `Model unavailable: 9router/Dev-Stack` | Pakai `implementer` juga, atau model lain yang tersedia |
 | Dua lane mati diam-diam setelah menulis sebagian file | Kegagalan dispatch/agent, **bukan** kegagalan kode | **Selalu verifikasi artefak di disk sebelum mempercayai laporan lane** |
 | `verify.ps1` SKIP migrasi | DB belum hidup saat dijalankan | `SKIP` bukan `PASS`. Jangan pernah melaporkan SKIP sebagai selesai |
+| Redis `DENIED ... protected mode is enabled and no password is set` | Container `redis:7-alpine` dengan `--protected-mode yes` tanpa password; klien dari host Windows dianggap "external" | Sudah diperbaiki: `--requirepass` (protected-mode tetap on). Kalau muncul lagi setelah container dibuat ulang, cek `REDIS_PASSWORD` di `infrastructure/.env` |
+| Pest gagal `Predis\Connection\ConnectionException` padahal Redis healthy | Sama seperti di atas — bukan kode PHP-nya | Perbaiki auth Redis, jangan ubah test |
+| Test health 503 dengan `database: error` padahal Postgres hidup | Docker Desktop mati sendiri setelah idle; error koneksi terlihat seperti bug query | Nyalakan Docker + tunggu `healthy`, lalu ulangi. Cek `docker ps` dulu sebelum menyalahkan kode |
+| Agent `implementer` gagal dispatch sekali (`Agent not found`) lalu berhasil pada percobaan lain | Kapabilitas runtime tidak stabil | Coba lagi atau ganti tipe agent; jangan menyimpulkan pekerjaan gagal hanya dari error dispatch |
 
 ---
 
