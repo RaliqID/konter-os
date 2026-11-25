@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\V1\HealthController;
 use App\Modules\Identity\Http\Controllers\AuthController;
 use App\Modules\Sales\Http\Controllers\SaleController;
+use App\Modules\Sales\Http\Controllers\ShiftController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
@@ -40,5 +41,10 @@ Route::prefix('v1')->group(function (): void {
 
         Route::get('/sales/{sale}', [SaleController::class, 'show'])
             ->name('api.v1.sales.show');
+
+        // Shift kasir (G3-3). Tanpa shift terbuka, penjualan ditolak.
+        Route::get('/shifts/current', [ShiftController::class, 'current'])->name('api.v1.shifts.current');
+        Route::post('/shifts', [ShiftController::class, 'open'])->name('api.v1.shifts.open');
+        Route::post('/shifts/{shift}/close', [ShiftController::class, 'close'])->name('api.v1.shifts.close');
     });
 });

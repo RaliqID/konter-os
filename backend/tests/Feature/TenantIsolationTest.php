@@ -32,6 +32,7 @@ final class TenantIsolationTest extends TestCase
         'api/v1/receivables/{receivable}' => ['params' => ['receivable'], 'method' => 'GET'],
         'api/v1/sales/{sale}' => ['params' => ['sale'], 'method' => 'GET'],
         'api/v1/sales/{sale}/void' => ['params' => ['sale'], 'method' => 'POST'],
+        'api/v1/shifts/{shift}/close' => ['params' => ['shift'], 'method' => 'POST'],
     ];
 
     public function test_every_parameterised_route_is_covered_by_the_isolation_matrix(): void

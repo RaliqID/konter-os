@@ -1,0 +1,405 @@
+<?php
+
+namespace App\Modules\Sales\Services;
+
+use App\Modules\Finance\Services\JournalPoster;
+use App\Modules\Governance\Services\AuditLogger;
+use App\Modules\Identity\Services\DocumentNumberService;
+use App\Modules\Sales\Exceptions\ShiftRejectedException;
+use App\Support\Money;
+use Illuminate\Database\ConnectionInterface;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+
+/**
+ * Shift kasir: buka laci, tutup laci, rekonsiliasi selisih (D-010 · spec.md §6.8).
+ *
+ * Kenapa ini inti produk: tanpa atribusi kas per shift, "uang siapa yang kurang"
+ * tidak bisa dijawab, dan klaim nilai utama KONTER OS (kas bisa
+ * dipertanggungjawabkan) jadi kosong.
+ *
+ * Aturan yang ditegakkan:
+ *  - Satu shift terbuka per (tenant, cabang, kasir) — dijaga partial unique index.
+ *  - Tutup shift wajib menyertakan uang fisik yang dihitung.
+ *  - Selisih ≠ 0 wajib alasan; melewati ambang butuh approver ber-role manager/owner
+ *    yang BUKAN kasir penutup (separation of duties, permissions.md §E7).
+ *  - Selisih di-posting ke akun COA sendiri (5400 kurang / 4900 lebih) supaya
+ *    laporan laba tidak diam-diam menyerap kebocoran kas.
+ */
+final class ShiftService
+{
+    private const ACCOUNT_TILL = '1101';
+
+    private const ACCOUNT_SHORTAGE = '5400';
+
+    private const ACCOUNT_SURPLUS = '4900';
+
+    /** Ambang approval (D-019 · spec.md §6.16). */
+    private const MANAGER_THRESHOLD = '10000.00';
+
+    private const OWNER_THRESHOLD = '100000.00';
+
+    public function __construct(
+        private readonly DocumentNumberService $documentNumbers,
+        private readonly JournalPoster $journalPoster,
+        private readonly AuditLogger $auditLogger,
+    ) {}
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function openShift(
+        string $tenantId,
+        string $userId,
+        string $openingFloat,
+        ?string $branchId = null,
+        ?string $cashAccountId = null,
+    ): array {
+        $connection = DB::getDefaultConnection();
+
+        return DB::connection($connection)->transaction(function () use (
+            $tenantId,
+            $userId,
+            $openingFloat,
+            $branchId,
+            $cashAccountId,
+            $connection,
+        ): array {
+            DB::connection($connection)->selectOne("SELECT set_config('app.tenant_id', ?, true)", [$tenantId]);
+            $db = DB::connection($connection);
+
+            $existing = $db->table('cash_shifts')
+                ->where('tenant_id', $tenantId)
+                ->where('opened_by', $userId)
+                ->where('status', 'open')
+                ->first();
+
+            if ($existing !== null) {
+                throw new ShiftRejectedException(
+                    'Masih ada shift terbuka untuk pengguna ini. Tutup shift dulu sebelum membuka yang baru.',
+                );
+            }
+
+            $branchId = $branchId ?? (string) $db->table('users')->where('id', $userId)->value('default_branch_id');
+
+            if ($branchId === '') {
+                throw new ShiftRejectedException('Cabang kasir belum ditentukan.', 'branch_id');
+            }
+
+            $cashAccountId = $cashAccountId ?? (string) $db->table('cash_accounts')
+                ->where('tenant_id', $tenantId)
+                ->where('branch_id', $branchId)
+                ->where('kind', 'till')
+                ->value('id');
+
+            if ($cashAccountId === '') {
+                throw new ShiftRejectedException(
+                    'Kas laci (till) untuk cabang ini belum dibuat. Buat kas laci dulu di pengaturan keuangan.',
+                    'cash_account_id',
+                );
+            }
+
+            $float = Money::toScale($openingFloat, Money::SCALE_MONEY);
+
+            if (Money::isNegative($float)) {
+                throw new ShiftRejectedException('Uang awal laci tidak boleh negatif.', 'opening_float');
+            }
+
+            $businessDate = $this->documentNumbers->businessDate($tenantId);
+            $shiftId = (string) Str::uuid7();
+
+            $db->table('cash_shifts')->insert([
+                'id' => $shiftId,
+                'tenant_id' => $tenantId,
+                'branch_id' => $branchId,
+                'cash_account_id' => $cashAccountId,
+                'opened_by' => $userId,
+                'opened_at' => now(),
+                'opening_float' => $float,
+                'business_date' => $businessDate,
+                'status' => 'open',
+            ]);
+
+            $this->auditLogger->record(
+                tenantId: $tenantId,
+                action: 'shift.open',
+                resourceType: 'cash_shift',
+                resourceId: $shiftId,
+                after: ['opening_float' => $float, 'business_date' => $businessDate],
+                branchId: $branchId,
+                actorUserId: $userId,
+            );
+
+            return [
+                'id' => $shiftId,
+                'branch_id' => $branchId,
+                'cash_account_id' => $cashAccountId,
+                'opening_float' => $float,
+                'business_date' => $businessDate,
+                'status' => 'open',
+                'expected_cash' => $float,
+            ];
+        });
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function closeShift(
+        string $tenantId,
+        string $userId,
+        string $shiftId,
+        string $cashCounted,
+        ?string $varianceReason = null,
+        ?string $approverUserId = null,
+    ): array {
+        $connection = DB::getDefaultConnection();
+
+        return DB::connection($connection)->transaction(function () use (
+            $tenantId,
+            $userId,
+            $shiftId,
+            $cashCounted,
+            $varianceReason,
+            $approverUserId,
+            $connection,
+        ): array {
+            DB::connection($connection)->selectOne("SELECT set_config('app.tenant_id', ?, true)", [$tenantId]);
+            $db = DB::connection($connection);
+
+            $shift = $db->table('cash_shifts')
+                ->where('tenant_id', $tenantId)
+                ->where('id', $shiftId)
+                ->lockForUpdate()
+                ->first();
+
+            if ($shift === null) {
+                throw new ShiftRejectedException('Shift tidak ditemukan.', 'shift_id');
+            }
+
+            if ((string) $shift->status !== 'open') {
+                throw new ShiftRejectedException('Shift ini sudah ditutup.', 'shift_id');
+            }
+
+            if ((string) $shift->opened_by !== $userId) {
+                // Kasir hanya boleh menutup shiftnya sendiri (permissions.md §E3).
+                throw new ShiftRejectedException('Hanya kasir yang membuka shift ini yang boleh menutupnya.', 'shift_id');
+            }
+
+            $expected = $this->expectedCash($tenantId, $shiftId, (string) $shift->opening_float);
+            $counted = Money::toScale($cashCounted, Money::SCALE_MONEY);
+
+            if (Money::isNegative($counted)) {
+                throw new ShiftRejectedException('Uang fisik yang dihitung tidak boleh negatif.', 'cash_counted');
+            }
+
+            $variance = Money::sub($counted, $expected, Money::SCALE_MONEY);
+            $hasVariance = ! Money::isZero($variance);
+
+            if ($hasVariance && ($varianceReason === null || trim($varianceReason) === '')) {
+                throw new ShiftRejectedException(
+                    'Selisih kas '.Money::formatRupiah($variance).' wajib disertai penjelasan.',
+                    'variance_reason',
+                );
+            }
+
+            $approvedBy = null;
+
+            if ($hasVariance) {
+                $approvedBy = $this->resolveApprover(
+                    tenantId: $tenantId,
+                    closingUserId: $userId,
+                    variance: $variance,
+                    approverUserId: $approverUserId,
+                    db: $db,
+                );
+            }
+
+            $closingId = (string) Str::uuid7();
+
+            $db->table('shift_closings')->insert([
+                'id' => $closingId,
+                'tenant_id' => $tenantId,
+                'shift_id' => $shiftId,
+                'closed_by' => $userId,
+                'cash_expected' => $expected,
+                'cash_counted' => $counted,
+                'variance_reason' => $hasVariance ? $varianceReason : null,
+                'approved_by' => $approvedBy,
+                'closed_at' => now(),
+            ]);
+
+            $db->table('cash_shifts')->where('id', $shiftId)->update([
+                'status' => 'closed',
+                'updated_at' => now(),
+            ]);
+
+            $journal = null;
+
+            if ($hasVariance) {
+                $journal = $this->postVarianceJournal(
+                    tenantId: $tenantId,
+                    branchId: (string) $shift->branch_id,
+                    businessDate: (string) $shift->business_date,
+                    shiftId: $shiftId,
+                    userId: $userId,
+                    variance: $variance,
+                );
+            }
+
+            $this->auditLogger->record(
+                tenantId: $tenantId,
+                action: 'shift.close',
+                resourceType: 'cash_shift',
+                resourceId: $shiftId,
+                before: ['status' => 'open', 'expected' => $expected],
+                after: [
+                    'status' => 'closed',
+                    'cash_counted' => $counted,
+                    'variance' => $variance,
+                    'variance_reason' => $hasVariance ? $varianceReason : null,
+                    'approved_by' => $approvedBy,
+                    'self_approved' => $approvedBy !== null && $approvedBy === $userId,
+                ],
+                reason: $hasVariance ? $varianceReason : null,
+                branchId: (string) $shift->branch_id,
+                actorUserId: $userId,
+            );
+
+            return [
+                'id' => $shiftId,
+                'closing_id' => $closingId,
+                'status' => 'closed',
+                'cash_expected' => $expected,
+                'cash_counted' => $counted,
+                'variance' => $variance,
+                'variance_reason' => $hasVariance ? $varianceReason : null,
+                'approved_by' => $approvedBy,
+                'journal_entry_no' => $journal['entry_no'] ?? null,
+                'business_date' => (string) $shift->business_date,
+            ];
+        });
+    }
+
+    /**
+     * Uang yang seharusnya ada di laci:
+     *   uang awal + seluruh pembayaran tunai shift ini − seluruh refund tunai shift ini.
+     *
+     * Catatan cakupan: pengeluaran kas/petty cash belum ada modulnya; begitu modul
+     * beban mendarat, rumus ini WAJIB ikut diperluas, kalau tidak tutup shift akan
+     * melaporkan selisih palsu.
+     */
+    public function expectedCash(string $tenantId, string $shiftId, string $openingFloat): string
+    {
+        $db = DB::connection(DB::getDefaultConnection());
+
+        $paymentsIn = (string) $db->table('payments as p')
+            ->join('transactions as t', 't.id', '=', 'p.transaction_id')
+            ->where('p.tenant_id', $tenantId)
+            ->where('t.shift_id', $shiftId)
+            ->where('p.method', 'cash')
+            ->where('t.reversal_status', 'none')
+            ->sum('p.amount');
+
+        $refundsOut = (string) $db->table('transactions as t')
+            ->where('t.tenant_id', $tenantId)
+            ->where('t.shift_id', $shiftId)
+            ->where('t.reversal_status', 'reversed')
+            ->sum('t.total');
+
+        return Money::add(
+            Money::sub(Money::toScale($openingFloat, Money::SCALE_MONEY), Money::toScale($refundsOut, Money::SCALE_MONEY)),
+            Money::toScale($paymentsIn, Money::SCALE_MONEY),
+        );
+    }
+
+    private function resolveApprover(
+        string $tenantId,
+        string $closingUserId,
+        string $variance,
+        ?string $approverUserId,
+        ConnectionInterface $db,
+    ): ?string {
+        $absolute = Money::isNegative($variance) ? Money::mul($variance, '-1') : $variance;
+        $needsApproval = Money::compare($absolute, self::MANAGER_THRESHOLD) > 0;
+
+        if (! $needsApproval) {
+            return null;
+        }
+
+        if ($approverUserId === null || $approverUserId === '') {
+            throw new ShiftRejectedException(
+                'Selisih '.Money::formatRupiah($variance).' melewati batas '
+                .Money::formatRupiah(self::MANAGER_THRESHOLD).'. Butuh persetujuan manager/owner (isikan approver).',
+                'approver_user_id',
+            );
+        }
+
+        if ($approverUserId === $closingUserId) {
+            // Separation of duties: orang yang menutup laci tidak boleh meng-approve selisihnya sendiri.
+            throw new ShiftRejectedException(
+                'Yang menyetujui selisih tidak boleh orang yang sama dengan yang menutup shift.',
+                'approver_user_id',
+            );
+        }
+
+        $approverRoles = $db->table('user_role_assignments as a')
+            ->join('roles as r', 'r.id', '=', 'a.role_id')
+            ->where('a.tenant_id', $tenantId)
+            ->where('a.user_id', $approverUserId)
+            ->pluck('r.code')
+            ->all();
+
+        if (! in_array('owner', $approverRoles, true) && ! in_array('manager', $approverRoles, true)) {
+            throw new ShiftRejectedException('Persetujuan harus dari pemilik atau manager.', 'approver_user_id');
+        }
+
+        if (Money::compare($absolute, self::OWNER_THRESHOLD) > 0 && ! in_array('owner', $approverRoles, true)) {
+            throw new ShiftRejectedException(
+                'Selisih di atas '.Money::formatRupiah(self::OWNER_THRESHOLD).' hanya boleh disetujui pemilik.',
+                'approver_user_id',
+            );
+        }
+
+        return $approverUserId;
+    }
+
+    /**
+     * @return array{entry_id: string, entry_no: int}
+     */
+    private function postVarianceJournal(
+        string $tenantId,
+        string $branchId,
+        string $businessDate,
+        string $shiftId,
+        string $userId,
+        string $variance,
+    ): array {
+        $absolute = Money::isNegative($variance) ? Money::mul($variance, '-1') : $variance;
+
+        $lines = Money::isNegative($variance)
+            // Kas kurang: beban selisih kas bertambah, kas laci berkurang.
+            ? [
+                ['code' => self::ACCOUNT_SHORTAGE, 'debit' => $absolute, 'memo' => 'kas shift kurang'],
+                ['code' => self::ACCOUNT_TILL, 'credit' => $absolute, 'memo' => 'kas laci berkurang'],
+            ]
+            // Kas lebih: kas laci bertambah, pendapatan lain bertambah.
+            : [
+                ['code' => self::ACCOUNT_TILL, 'debit' => $absolute, 'memo' => 'kas laci bertambah'],
+                ['code' => self::ACCOUNT_SURPLUS, 'credit' => $absolute, 'memo' => 'kas shift lebih'],
+            ];
+
+        $result = $this->journalPoster->post(
+            tenantId: $tenantId,
+            branchId: $branchId,
+            entryDate: $businessDate,
+            sourceType: 'cash_opname',
+            sourceId: $shiftId,
+            description: 'Selisih kas shift ('.Money::formatRupiah($variance).')',
+            postedBy: $userId,
+            lines: $lines,
+        );
+
+        return ['entry_id' => $result['entry_id'], 'entry_no' => $result['entry_no']];
+    }
+}

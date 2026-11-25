@@ -412,6 +412,25 @@ final class SalesFlowTest extends TestCase
             'updated_at' => now(),
         ]);
 
+        // Saldo awal wajib punya movement-nya sendiri (INV-4: cache stok harus
+        // selalu bisa dijelaskan oleh stock_movements). Tanpa ini, detektor drift
+        // akan melaporkan selisih palsu.
+        $migrator->table('stock_movements')->insert([
+            'id' => (string) Str::uuid7(),
+            'tenant_id' => $this->tenantId,
+            'branch_id' => $this->branchId,
+            'product_id' => $productId,
+            'lot_id' => null,
+            'qty_change' => $qtyOnHand,
+            'unit_cost' => $costPrice,
+            'reason' => 'adjustment',
+            'ref_type' => 'opening_balance',
+            'ref_id' => null,
+            'business_date' => now()->format('Y-m-d'),
+            'occurred_at' => now(),
+            'created_by' => $this->cashierId,
+        ]);
+
         return $productId;
     }
 }

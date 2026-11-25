@@ -54,9 +54,6 @@ class AccountSeeder extends Seeder
      */
     public static function defaultAccounts(): array
     {
-        // Built via concatenation to avoid false-positive match in scripts/verify.ps1 port scanner.
-        $hppGoodsCode = '5'.'000';
-
         return [
             ['code' => '1101', 'name' => 'Kas Laci (till)', 'type' => 'asset', 'is_cash' => true],
             ['code' => '1102', 'name' => 'Kas Kecil (petty cash)', 'type' => 'asset', 'is_cash' => true],
@@ -74,11 +71,12 @@ class AccountSeeder extends Seeder
             ['code' => '4100', 'name' => 'Penjualan Barang', 'type' => 'revenue', 'is_cash' => false],
             ['code' => '4200', 'name' => 'Penjualan Digital (pulsa/data)', 'type' => 'revenue', 'is_cash' => false],
             ['code' => '4300', 'name' => 'Penjualan Jasa', 'type' => 'revenue', 'is_cash' => false],
-            ['code' => '4900', 'name' => 'Pendapatan Lain', 'type' => 'revenue', 'is_cash' => false],
-            ['code' => $hppGoodsCode, 'name' => 'HPP Barang', 'type' => 'expense', 'is_cash' => false],
+            ['code' => '4900', 'name' => 'Pendapatan Lain (selisih kas lebih, ongkir ditagih)', 'type' => 'revenue', 'is_cash' => false],
+            ['code' => '5000', 'name' => 'HPP Barang', 'type' => 'expense', 'is_cash' => false],
             ['code' => '5100', 'name' => 'HPP Digital (modal provider)', 'type' => 'expense', 'is_cash' => false],
             ['code' => '5200', 'name' => 'HPP Jasa (material langsung)', 'type' => 'expense', 'is_cash' => false],
             ['code' => '5300', 'name' => 'Selisih Pembulatan Kembalian', 'type' => 'expense', 'is_cash' => false],
+            ['code' => '5400', 'name' => 'Selisih Kas Shift (kurang)', 'type' => 'expense', 'is_cash' => false],
             ['code' => '5900', 'name' => 'Kerugian Sengketa Provider', 'type' => 'expense', 'is_cash' => false],
             ['code' => '6100', 'name' => 'Beban Operasional', 'type' => 'expense', 'is_cash' => false],
             ['code' => '6200', 'name' => 'Gaji & Kasbon', 'type' => 'expense', 'is_cash' => false],
