@@ -375,6 +375,18 @@ Lihat `erd.md` (sumber tunggal visual, 9 blok `erDiagram` per domain).
 
 ## F. Dampak ke Laravel
 
+### F.0 Pengecualian RLS yang disengaja (bukan kelalaian)
+
+Dari 54 tabel di schema `public`, **45 tabel memakai `ENABLE + FORCE ROW LEVEL SECURITY`**. Sembilan tabel sisanya diklasifikasikan eksplisit:
+
+| Tabel | Status RLS | Alasan |
+|---|---|---|
+| `tenants` | tanpa RLS | Katalog akar multi-tenant. Baris ini dipakai untuk **menyalakan** konteks `app.tenant_id` sebelum policy mana pun bisa dievaluasi; memberi policy pada `tenants` menciptakan ketergantungan melingkar. Isolasi `tenants` dijaga di lapisan aplikasi (`ResolveTenant` mengambil tenant dari sesi terverifikasi) + hak akses DML terbatas untuk `konter_app`. |
+| `permissions` | tanpa RLS | Katalog **global** yang identik untuk semua tenant (43 baris dari `permissions.md` §B). Tidak memuat data tenant, jadi tidak ada baris yang perlu diisolasi. Dibaca semua tenant, ditulis hanya oleh migrator. |
+| `migrations`, `cache`, `cache_locks`, `jobs`, `job_batches`, `failed_jobs`, `personal_access_tokens` | tanpa RLS | Infrastruktur framework. `personal_access_tokens` bersifat per-user (bukan per-tenant) dan tidak pernah diekspos ke jalur baca lintas pengguna; token hanya untuk mobile owner (mustahil dipakai di PC kasir bersama). |
+
+**Aturan mengikat:** tabel bisnis baru **wajib** ditambahkan ke `config/tenancy.php` → `tables`. `TenantIsolationTest` gagal bila ada route ber-parameter baru tanpa entri matriks, dan migrasi RLS mengiterasi daftar dari config tersebut — jadi lupa mendaftarkan tabel akan terlihat sebagai test gagal, bukan kebocoran diam-diam.
+
 | Area | Aturan implementasi |
 |---|---|
 | Role DB | Aplikasi pakai role `konter_app`: NON-superuser, NON-`BYPASSRLS`, **bukan** owner tabel. Migrasi pakai `konter_migrator` (owner). Tanpa ini `FORCE RLS` tetap bisa ditembus owner |

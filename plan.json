@@ -7,11 +7,11 @@
     "stack": {
       "backend": "Laravel + PHP 8.3.30",
       "frontend": "Next.js 16.4.6 + TypeScript + Tailwind 4.3.3",
-      "database": "PostgreSQL 18.7 (pin docker tag postgres:18, D-017)",
-      "cache_queue": "Redis 7 (appendonly yes)",
+      "database": "PostgreSQL 18.7 (docker tag postgres:18, D-017)",
+      "cache_queue": "Redis 7 (appendonly yes, requirepass aktif)",
       "pooler": "TIDAK ada di topologi awal (D-018)"
     },
-    "handoff_written_at": "2026-11-25",
+    "updated_at": "2026-11-26",
     "read_first": [
       "HANDOFF.md",
       "AGENTS.md",
@@ -25,303 +25,242 @@
     "hard_rules": [
       "Dilarang float/double untuk uang: numeric(19,2) uang, numeric(19,4) unit cost, numeric(18,3) qty, wire=string",
       "Dilarang UPDATE/DELETE pada catatan finansial dan audit_logs (koreksi = baris reversal baru)",
-      "tenant_id (bukan store_id) di setiap tabel + RLS FORCE sejak migration pertama",
+      "tenant_id (bukan store_id) di setiap tabel + RLS FORCE sejak migration pertama; tabel baru WAJIB didaftarkan di config/tenancy.php",
       "Idempotency ditegakkan UNIQUE di DB, bukan cek aplikasi",
       "pending pada transaksi digital bukan sukses dan bukan gagal",
       "Kolom sensitif (harga modal/margin/profit) difilter di API, bukan disembunyikan CSS",
       "Data keuangan dilarang masuk cache service worker; logout wajib purge cache + IndexedDB",
-      "Dilarang port hardcode 3000/8080/5000",
+      "Dilarang port hardcode 3000/8080/5000 (termasuk di test/fixture)",
       "RPO 0 transaksi terkonfirmasi; SLA MTTR <=30 menit jam buka (bukan 99,5% 24/7)",
       "Klaim tanpa bukti terminal = ditolak",
       "Dilarang git push tanpa persetujuan owner",
-      "Dilarang mengarang angka pasar/regulasi/harga; tandai [PERLU RISET] atau [ASUMSI]"
+      "Dilarang mengarang angka pasar/regulasi/harga; tandai [PERLU RISET] atau [ASUMSI]",
+      "Test invariant TIDAK BOLEH dihapus/di-skip agar CI hijau; kalau test salah, laporkan"
     ],
     "preflight_commands": [
+      "Start-Process 'C:\\Program Files\\Docker\\Docker\\Docker Desktop.exe' (kalau daemon mati; di mesin ini naik ~5-6 detik, tapi juga mati sendiri setelah ~15 menit idle)",
       "cd C:\\Users\\raso8\\projects\\konter-os",
-      "docker ps --filter \"name=konter-\" --format \"{{.Names}} | {{.Status}}\"",
-      "docker compose -f infrastructure/docker-compose.yml --env-file infrastructure/.env.example up -d postgres redis",
-      "docker exec konter-postgres psql -U konter_migrator -d konter -c \"SELECT version();\" -c \"SELECT uuidv7();\""
+      "docker ps --filter \\\"name=konter-\\\" --format \\\"{{.Names}} | {{.Status}}\\\"",
+      "docker compose -f infrastructure/docker-compose.yml --env-file infrastructure/.env.example up -d postgres redis"
     ],
     "gate_command": "powershell -ExecutionPolicy Bypass -File scripts\\verify.ps1",
-    "gate_requirement": "WAJIB exit code 0 sebelum menyatakan pekerjaan selesai. SKIP bukan PASS."
+    "gate_requirement": "WAJIB exit code 0. SKIP bukan PASS.",
+    "runtime_urls": {
+      "backend": "http://127.0.0.1:4242 (php artisan serve)",
+      "frontend": "http://127.0.0.1:4243 (npm run dev, rewrite /api/* -> backend via BACKEND_ORIGIN)",
+      "postgres": "127.0.0.1:5433",
+      "redis": "127.0.0.1:6390"
+    }
   },
   "environment_state": {
-    "docker_daemon": "hidup saat handoff (server 29.8.2)",
+    "verified_at": "2026-11-26",
     "containers": {
-      "konter-postgres": "Up healthy, 127.0.0.1:5433 -> 5432, image postgres:18, PG 18.7, uuidv7() terbukti jalan",
-      "konter-redis": "Up healthy, 127.0.0.1:6390 -> 6379, redis:7-alpine, appendonly yes"
+      "konter-postgres": "postgres:18 / PG 18.7 / healthy / uuidv7() terbukti / 54 tabel / 45 FORCE RLS / 14 trigger",
+      "konter-redis": "redis:7-alpine / healthy / appendonly yes / requirepass aktif / protected-mode yes"
     },
     "db_roles": {
-      "konter_migrator": "superuser, dipakai untuk migrasi (owner tabel)",
-      "konter_app": "rolsuper=f, rolbypassrls=f, login; dipakai aplikasi runtime"
+      "konter_migrator": "superuser, owner 54 tabel, dipakai migrasi",
+      "konter_app": "rolsuper=f, rolbypassrls=f; INSERT+SELECT di audit_logs, tanpa UPDATE/DELETE"
     },
     "git": {
-      "initialized": true,
       "branch": "main",
-      "commits": 1,
-      "last_commit": "0a02414 chore(gate1+2): dokumen kontrak, governance, scaffold, dan infra lokal",
-      "files_tracked": 129,
-      "secrets_staged": false
+      "commits": 4,
+      "head": "7f7e7cb",
+      "secrets_tracked": false
     },
-    "verify_ps1_last_result": {
-      "exit_code": 1,
-      "pass": 5,
-      "skip": 2,
-      "fail": 3,
-      "fails": [
-        "Berkas konfigurasi wajib ada (hilang: .github/workflows/ci.yml, scripts/restore-drill.ps1, docs/06_DEPLOYMENT/deployment-guide.md, docs/06_DEPLOYMENT/backup-strategy.md)",
-        "Tidak ada port terlarang 3000/8080/5000 di kode (backend/config/sanctum.php:23 memuat default localhost:3000)",
-        "Backend lint Pint (bootstrap/app.php: line_ending)"
-      ]
+    "verify_ps1": {
+      "exit_code": 0,
+      "pass": 11,
+      "skip": 0,
+      "fail": 0
+    },
+    "pest": {
+      "tests": 33,
+      "passed": 33,
+      "assertions": 82
     }
   },
-  "tasks": [
+  "completed": [
+    {"id": "B-1", "title": ".env -> Postgres + role migrasi vs runtime terpisah", "evidence": "tableowner=konter_migrator untuk 54 tabel; runtime konter_app"},
+    {"id": "B-2", "title": "Migrasi 46 tabel + document_counters (54 tabel total)", "evidence": "migrate + rollback PASS di verify.ps1"},
+    {"id": "B-3", "title": "RLS ENABLE + FORCE + policy", "evidence": "45/54 relforcerowsecurity=true; SET ROLE konter_app -> 0 baris lintas tenant"},
+    {"id": "B-4", "title": "Trigger jurnal balance DEFERRABLE + audit append-only + REVOKE", "evidence": "14 trigger; INV-1 terbukti COMMIT gagal 'unbalanced: debit=1000.00 credit=900.00'"},
+    {"id": "B-5", "title": "Middleware ResolveTenant + SetTenantContext + urutan benar", "evidence": "TenantMiddlewareTest: header X-Tenant-Id palsu diabaikan"},
+    {"id": "B-6", "title": "GET /api/v1/health", "evidence": "HealthEndpointTest 3/3 lulus, 503 tanpa stack trace"},
+    {"id": "B-7", "title": "Seeder COA 25 akun + 4 role + 43 permission", "evidence": "accounts=25, roles=4, permissions=43"},
+    {"id": "B-9", "title": "3 FAIL verify.ps1 diperbaiki (Pint, Larastan, port 3000)", "evidence": "verify.ps1 exit 0"},
+    {"id": "B-10", "title": "CI .github/workflows/ci.yml", "evidence": "252 baris"},
+    {"id": "B-11", "title": "scripts/restore-drill.ps1", "evidence": "286 baris"},
+    {"id": "B-12", "title": "docs/06_DEPLOYMENT/deployment-guide.md", "evidence": "256 baris"},
+    {"id": "B-13", "title": "docs/06_DEPLOYMENT/backup-strategy.md", "evidence": "217 baris"},
+    {"id": "B-14", "title": "Frontend 9 route + 4 state + lib/money.ts (BigInt)", "evidence": "tsc --noEmit + next build PASS"},
+    {"id": "B-15", "title": "Commit baseline git", "evidence": "4 commit, .env/vendor/node_modules/sqlite/.playwright-mcp ter-ignore"},
+    {"id": "N-1", "title": "Harness INV-1..INV-9 sebagai test Pest", "evidence": "FinancialInvariantsTest 10 test; INV-1/3/4/6/7/8/9 terbukti"},
+    {"id": "N-2", "title": "TenantIsolationTest berbasis matriks route (fail-closed)", "evidence": "route ber-parameter tanpa entri matriks -> test gagal"},
+    {"id": "N-3", "title": "RlsBypassTest dengan SET ROLE konter_app", "evidence": "5 test: baca/insert lintas tenant ditolak, grant audit_logs benar"},
+    {"id": "N-5", "title": "Pengecualian RLS didokumentasikan", "evidence": "database-design.md §F.0 (tenants, permissions, 7 tabel infra)"},
+    {"id": "N-6", "title": "Artefak .playwright-mcp dibersihkan + di-ignore", "evidence": ".gitignore:52, folder dihapus"},
+    {"id": "N-7", "title": "Frontend .env.example + rewrite same-origin /api/*", "evidence": "BACKEND_ORIGIN; /api/v1/health via frontend -> 200"},
+    {"id": "N-9", "title": "Auth SPA end-to-end (login/me/logout)", "evidence": "AuthFlowTest 7 test: tanpa token bearer, pesan seragam, rate limit 5/menit"}
+  ],
+  "outstanding": [
     {
-      "id": "B-1",
+      "id": "G3-1",
       "priority": "P0",
-      "status": "pending",
-      "title": "Arahkan backend/.env ke PostgreSQL 18 + pisahkan role migrasi vs runtime",
-      "why": "Runtime harus non-owner tabel, jika tidak FORCE RLS bisa ditembus",
-      "write_scope": ["backend/"],
+      "title": "Domain & repository: User, Product, Transaction, Shift, Receivable + global tenant scope",
+      "why": "Sekarang baru User & Role. Belum ada model untuk transaksi/stok/piutang, jadi tidak ada jalur tulis bisnis.",
+      "write_scope": ["backend/app/Modules/", "backend/app/Models/"],
       "depends_on": [],
       "acceptance": [
-        "backend/.env memuat DB_CONNECTION=pgsql, DB_HOST=127.0.0.1, DB_PORT=5433, DB_DATABASE=konter",
-        "php artisan migrate jalan sebagai konter_migrator",
-        "SELECT tableowner FROM pg_tables WHERE schemaname='public' membuktikan pemilik = konter_migrator, bukan konter_app",
-        "SESSION_DRIVER/QUEUE_CONNECTION/CACHE_STORE = redis (host 127.0.0.1 port 6390)",
-        "backend/database/database.sqlite dihapus bila tidak dipakai"
-      ],
-      "evidence": ["output artisan", "query tableowner", "potongan .env tanpa rahasia"]
+        "Model ada dengan $fillable eksplisit (dilarang $guarded=[])",
+        "Global scope tenant fail-closed: query tanpa konteks tenant => exception, bukan data lintas tenant",
+        "Test: tanpa set_config app.tenant_id, query mengembalikan 0 baris atau throw; bukan 200"
+      ]
     },
     {
-      "id": "B-2",
+      "id": "G3-2",
       "priority": "P0",
-      "status": "pending",
-      "title": "Migrasi 46 tabel + document_counters",
-      "why": "Fondasi seluruh sistem; belum ada satu pun tabel aplikasi",
-      "write_scope": ["backend/database/migrations/"],
-      "depends_on": ["B-1"],
-      "source_of_truth": "docs/02_SYSTEM_DESIGN/database-design.md §B + §F (urutan migrasi)",
+      "title": "POST /api/v1/sales: sale atomik (transaksi + item + payment + stock_movement + jurnal + audit) dengan Idempotency-Key",
+      "why": "Inti produk. Tanpa ini tidak ada penjualan.",
+      "write_scope": ["backend/app/Modules/Sales/", "backend/routes/api.php"],
+      "depends_on": ["G3-1"],
       "acceptance": [
-        "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' >= 47",
-        "php artisan migrate exit 0",
-        "php artisan migrate:rollback bersih (down() benar)",
-        "PK uuid default uuidv7(), uang numeric(19,2), unit cost numeric(19,4), qty numeric(18,3)",
-        "Setiap tabel punya tenant_id + index lead tenant"
-      ],
-      "evidence": ["migrate output", "count tabel", "SHOW COLUMNS sampel tabel uang"]
+        "Satu DB transaction: gagal di tengah => 0 baris tertinggal di kelima tabel",
+        "Idempotency-Key sama dikirim 10x paralel => 1 transaksi (uji dengan Pest)",
+        "Stok tidak boleh negatif: dua request paralel stok terakhir => tepat 1 sukses",
+        "Snapshot unit_price & unit_cost tersimpan per item",
+        "Jurnal balance otomatis: kas bertambah, penjualan, HPP, persediaan",
+        "Audit log tercatat 1 baris per aksi"
+      ]
     },
     {
-      "id": "B-3",
+      "id": "G3-3",
       "priority": "P0",
-      "status": "pending",
-      "title": "Migrasi RLS: ENABLE + FORCE + CREATE POLICY",
-      "why": "Isolasi tenant wajib sejak migration pertama (D-007)",
-      "write_scope": ["backend/database/migrations/"],
-      "depends_on": ["B-2"],
+      "title": "Shift kasir: buka (opening float), tutup (expected vs counted, variance), approval selisih",
+      "why": "D-010: tanpa ini klaim 'kas bisa dipertanggungjawabkan' bohong.",
+      "write_scope": ["backend/app/Modules/Sales/", "backend/routes/api.php"],
+      "depends_on": ["G3-2"],
       "acceptance": [
-        "SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class WHERE relkind='r' AND relnamespace='public'::regnamespace -> semua t/t",
-        "Policy memakai current_setting('app.tenant_id', true)::uuid",
-        "Route baru tanpa entri daftar tabel -> test isolasi gagal (fail-closed)"
-      ],
-      "evidence": ["query pg_class", "hasil test isolasi"]
+        "Shift terbuka unik per (tenant, branch, user) — dijaga partial unique index",
+        "Tutup shift wajib cash_expected & cash_counted; variance dihitung generated column",
+        "variance != 0 tanpa alasan => ditolak 422",
+        "variance > Rp10.000 tanpa approval manager => ditolak",
+        "Selisih pembulatan kembalian masuk akun 5300, bukan variance"
+      ]
     },
     {
-      "id": "B-4",
+      "id": "G3-4",
       "priority": "P0",
-      "status": "pending",
-      "title": "Trigger jurnal balance (deferred) + audit append-only + REVOKE",
-      "why": "Double-entry tanpa trigger = jurnal tak balance bisa masuk; audit yang bisa diedit = dekorasi",
-      "write_scope": ["backend/database/migrations/"],
-      "depends_on": ["B-2"],
+      "title": "Piutang: pembayaran sebagian, aging, write-off owner-only",
+      "why": "Story P0 modul H; kerugian langsung bila lupa.",
+      "write_scope": ["backend/app/Modules/Customers/"],
+      "depends_on": ["G3-2"],
       "acceptance": [
-        "assert_entry_balanced() + CREATE CONSTRAINT TRIGGER DEFERRABLE INITIALLY DEFERRED",
-        "INSERT jurnal tak balance -> COMMIT gagal",
-        "UPDATE/DELETE audit_logs -> RAISE EXCEPTION",
-        "REVOKE UPDATE, DELETE ON audit_logs FROM konter_app"
-      ],
-      "evidence": ["test output INV-1 dan audit immutable"]
+        "Sale dengan pembayaran sebagian membuat receivables + payment_status=partial",
+        "Pembayaran piutang menambah kas, mengurangi piutang, tercatat jurnal",
+        "paid_amount > amount ditolak DB (CHECK)",
+        "Write-off butuh role owner + reason; tidak ada DELETE"
+      ]
     },
     {
-      "id": "B-5",
+      "id": "G3-5",
       "priority": "P0",
-      "status": "pending",
-      "title": "Middleware ResolveTenant + SetTenantContext + urutan bootstrap/app.php",
-      "why": "Urutan salah membuat route binding resolve lintas tenant",
-      "write_scope": ["backend/app/Http/Middleware/", "backend/bootstrap/app.php"],
-      "depends_on": ["B-3"],
+      "title": "Void/refund berbasis reversal + window & threshold D-019",
+      "why": "Celah fraud nomor satu; window 15 menit + Rp50k/Rp500k + batas keras 7 hari.",
+      "write_scope": ["backend/app/Modules/Sales/"],
+      "depends_on": ["G3-2"],
       "acceptance": [
-        "tenant diambil dari sesi, header X-Tenant-Id diabaikan (ada test)",
-        "SET LOCAL app.tenant_id dijalankan di dalam transaksi",
-        "urutan middleware: authenticate -> resolve tenant -> set context -> route binding"
-      ],
-      "evidence": ["test header palsu", "potongan bootstrap/app.php"]
+        "confirmed -> voided ditolak; hanya reversal (baris baru + reverses_transaction_id)",
+        "Reversal mengembalikan stok via stock_movements baru (bukan update)",
+        "Di luar window 15 menit butuh approval; > Rp500.000 atau > 7 hari ditolak",
+        "Creator != approver ditegakkan + test"
+      ]
     },
     {
-      "id": "B-6",
-      "priority": "P0",
-      "status": "pending",
-      "title": "GET /api/v1/health (DB + Redis, tanpa stack trace)",
-      "why": "Dibutuhkan frontend dan monitoring",
-      "write_scope": ["backend/routes/", "backend/app/"],
-      "depends_on": ["B-1"],
-      "acceptance": ["200 + JSON versi aplikasi", "DB/Redis down -> status jelas tanpa membocorkan stack trace"],
-      "evidence": ["curl output 200 dan 503"]
-    },
-    {
-      "id": "B-7",
-      "priority": "P0",
-      "status": "pending",
-      "title": "Seeder: COA 25 akun, 4 role, 43 permission",
-      "why": "Semua modul butuh COA dan izin",
-      "write_scope": ["backend/database/seeders/"],
-      "depends_on": ["B-2"],
-      "source_of_truth": ["database-design.md §C", "permissions.md §B"],
-      "acceptance": ["php artisan db:seed idempoten (2x hasil sama)", "25 akun + 4 role + 43 permission tersimpan"],
-      "evidence": ["SELECT count(*) per tabel"]
-    },
-    {
-      "id": "B-8",
-      "priority": "P0",
-      "status": "pending",
-      "title": "Harness invariant Pest di PostgreSQL 18 nyata",
-      "why": "Tanpa ini kata akurat hanya klaim; gate nomor satu (D-012/D-016)",
-      "write_scope": ["backend/tests/"],
-      "depends_on": ["B-2", "B-3", "B-4", "B-5"],
-      "tests": [
-        "INV-1 jurnal balance",
-        "INV-3 kas tidak drift",
-        "INV-4 stok tidak drift",
-        "INV-7 stok tidak negatif",
-        "INV-8 period lock",
-        "INV-9 audit immutable",
-        "TenantIsolationTest (tenant B -> resource tenant A = 404)",
-        "RlsBypassTest (pakai SET ROLE konter_app)"
-      ],
-      "acceptance": ["vendor/bin/pest exit 0", "semua test jalan di Postgres, bukan sqlite"],
-      "evidence": ["pest output lengkap + exit code"]
-    },
-    {
-      "id": "B-9",
-      "priority": "P0",
-      "status": "pending",
-      "title": "Perbaiki 3 FAIL verify.ps1 sisi backend",
-      "why": "Gerbang verifikasi harus exit 0 sebelum lapor selesai",
-      "write_scope": ["backend/"],
-      "depends_on": [],
-      "fixes": [
-        "backend/config/sanctum.php masih memuat default localhost:3000 -> ganti ke domain/port proyek",
-        "bootstrap/app.php line_ending -> jalankan vendor/bin/pint",
-        "pasang Larastan/PHPStan level >=5 + phpstan.neon"
-      ],
-      "acceptance": ["scripts/verify.ps1 exit 0"],
-      "evidence": ["verify.ps1 output + exit code"]
-    },
-    {
-      "id": "B-10",
+      "id": "G3-6",
       "priority": "P1",
-      "status": "pending",
-      "title": ".github/workflows/ci.yml (< 10 menit)",
-      "why": "Regresi harus ditemukan CI, bukan kasir",
-      "write_scope": [".github/workflows/"],
-      "depends_on": ["B-8", "B-9"],
-      "acceptance": ["YAML valid", "job backend pakai service postgres:18 + redis", "langkah identik dengan verify.ps1", "durasi < 10 menit"],
-      "evidence": ["YAML parse output", "catatan durasi"]
+      "title": "Produk digital: master harga per tier, saldo supplier, status pending",
+      "why": "Inti konter; margin 1-2% sehingga salah hitung = rugi.",
+      "write_scope": ["backend/app/Modules/Digital/"],
+      "depends_on": ["G3-2"],
+      "acceptance": [
+        "pending TIDAK masuk profit dan TIDAK dianggap gagal",
+        "Hanya callback terverifikasi / manual owner yang mengubah status",
+        "cost_price_snapshot & sell_price_snapshot disimpan"
+      ]
     },
     {
-      "id": "B-11",
+      "id": "G3-7",
       "priority": "P1",
-      "status": "pending",
-      "title": "scripts/restore-drill.ps1 (dump -> restore -> verifikasi -> ukur durasi)",
-      "why": "Backup yang belum pernah direstore bukan backup (D-012)",
-      "write_scope": ["scripts/"],
-      "depends_on": ["B-2"],
-      "acceptance": ["skrip jalan end-to-end", "mencetak RTO terukur", "query verifikasi jumlah baris setelah restore"],
-      "evidence": ["output skrip asli"]
+      "title": "POS UI: cart, pembayaran (tunai/sebagian), struk share/PDF, keyboard-first",
+      "write_scope": ["frontend/src/app/pos/", "frontend/src/components/"],
+      "depends_on": ["G3-2"],
+      "acceptance": [
+        "1 barang + tunai pas = scan + <=3 keystroke (uji manual, catat)",
+        "4 state lengkap; tanpa overflow horizontal 375px",
+        "Kolom harga modal tidak pernah ada di DOM untuk kasir (verifikasi lewat snapshot DOM)"
+      ]
     },
     {
-      "id": "B-12",
+      "id": "G3-8",
       "priority": "P1",
-      "status": "pending",
-      "title": "docs/06_DEPLOYMENT/deployment-guide.md",
-      "why": "Rilis setengah jalan = 500 massal",
-      "write_scope": ["docs/06_DEPLOYMENT/"],
-      "depends_on": [],
-      "acceptance": ["topologi Tier A2 (04-ops-critique §3.2)", "expand/contract migration", "rollback", "larangan rilis di jam buka"],
-      "evidence": ["file ada + langkah bernomor"]
+      "title": "Import Excel produk + saldo awal + verifikasi saldo",
+      "why": "Tanpa import, konter existing tidak bisa pindah.",
+      "write_scope": ["backend/app/Modules/Catalog/", "frontend/src/app/products/"],
+      "depends_on": ["G3-1"],
+      "acceptance": [
+        "Format template terdokumentasi; validasi baris per baris dengan laporan error",
+        "Import produk idempoten (SKU sama => update, bukan duplikat)",
+        "Saldo awal posting jurnal pembuka yang balance"
+      ]
     },
     {
-      "id": "B-13",
+      "id": "G3-9",
       "priority": "P1",
-      "status": "pending",
-      "title": "docs/06_DEPLOYMENT/backup-strategy.md",
-      "why": "D-012 butir 2 & 3",
-      "write_scope": ["docs/06_DEPLOYMENT/"],
-      "depends_on": [],
-      "acceptance": ["pg_dump + WAL/PITR", "retensi 7/30/90", "offsite + Object Lock + kunci di luar VPS", "RPO 0 transaksi terkonfirmasi", "checklist drill bernomor"],
-      "evidence": ["file ada"]
-    },
-    {
-      "id": "B-14",
-      "priority": "P1",
-      "status": "pending",
-      "title": "Frontend: 8 rute D-014 + 4 state + util uang + service worker aman",
-      "why": "Shell aplikasi; util uang salah = semua nominal berisiko",
+      "title": "PWA service worker: cache aset statis saja + versioning + purge",
       "write_scope": ["frontend/"],
       "depends_on": [],
-      "routes": ["/dashboard", "/pos", "/transactions", "/products", "/customers", "/finance", "/reports", "/settings"],
       "acceptance": [
-        "npm run build + tsc --noEmit exit 0",
-        "sidebar kasir hanya merender 4 item teratas (menu lain tidak dirender, bukan disabled)",
-        "util money: nominal string, dilarang Number, format Rp tanpa desimal",
-        "service worker hanya cache aset statis; tidak ada /api/* di cache",
-        "logout purge CacheStorage + IndexedDB",
-        "4 state per layar + tanpa overflow horizontal di 375px",
-        "ikon Lucide, dilarang emoji"
-      ],
-      "evidence": ["build output", "tsc output", "bukti SW tidak meng-cache /api/*"]
+        "Tidak ada entry /api/* di CacheStorage (uji browser)",
+        "Logout menghapus semua cache + IndexedDB",
+        "Deploy baru tidak menyajikan aset usang (versi cache naik)"
+      ]
     },
     {
-      "id": "B-15",
-      "priority": "DONE",
-      "status": "done",
-      "title": "Commit baseline git",
-      "evidence": "commit 0a02414, 129 file, .env/vendor/node_modules/sqlite terbukti ter-ignore"
+      "id": "G3-10",
+      "priority": "P1",
+      "title": "Admin SQL saja -> migrasi otomatis user login (D-004 pilot butuh akun)",
+      "why": "Owner perlu akun pertama tanpa tinker.",
+      "acceptance": ["Seeder membuat tenant + branch + owner default dengan password dari ENV (bukan hardcode)"]
     },
     {
-      "id": "B-16",
+      "id": "Q-1",
       "priority": "P2",
-      "status": "blocked_by_p0_p1",
-      "title": "Gate 3 vertical slice: auth + katalog + POS + stok + ledger + struk (atomik + idempoten)",
-      "write_scope": ["backend/", "frontend/"],
-      "depends_on": ["B-1", "B-2", "B-3", "B-4", "B-5", "B-6", "B-7", "B-8", "B-9", "B-14"],
-      "acceptance": [
-        "20/20 skenario Phase 4 lolos (sale, partial, void, refund, purchase, opname, shift close)",
-        "injeksi kegagalan DB di tengah transaksi -> 0 state parsial / 0 orphan row",
-        "submit ganda dengan Idempotency-Key sama -> 1 transaksi",
-        "dua kasir jual stok terakhir paralel -> tepat 1 sukses"
-      ],
-      "evidence": ["test output", "query hitung baris", "failure-injection test"]
+      "title": "Verifikasi DJP & JDIH: tarif PPN berlaku + kewajiban UU PDP",
+      "why": "D-013 tertunda; KI-01 masih terbuka.",
+      "acceptance": ["URL primer + tanggal akses dicatat di KNOWN_ISSUES; D-013 diperbarui"]
+    },
+    {
+      "id": "Q-2",
+      "priority": "P2",
+      "title": "Pilot 14 hari di konter nyata (D-004)",
+      "why": "Satu-satunya cara menutup A-1..A-3. Wajib manusia.",
+      "acceptance": [">=13/14 hari EOD closing; 100% shift punya catatan selisih; delta profit Rp0; owner sign-off"]
     }
   ],
-  "traps_and_lessons": [
-    "Image postgres:18: mount HARUS /var/lib/postgresql (bukan /var/lib/postgresql/data). Rujukan docker-library/postgres#1259. Sudah diperbaiki, jangan dikembalikan.",
-    "PowerShell: \"$i:\" salah parse -> pakai \"{0}:\" -f $i",
-    "Agent 'fixer' tidak tersedia di runtime ini (Agent not found) -> pakai 'implementer'",
-    "Agent 'devops' pernah gagal dispatch (Model unavailable) -> pakai 'implementer' atau model lain",
-    "verifikasi.ps1 SKIP berarti belum diuji, bukan lulus",
-    "Lane subagent bisa mati setelah menulis sebagian file -> SELALU verifikasi artefak di disk",
-    "Jangan pernah melaporkan selesai berdasarkan laporan lane tanpa membaca artefaknya"
-  ],
-  "unvalidated_assumptions": [
-    "A-1 owner mau input data harian",
-    "A-2 profit akurat adalah alasan membayar",
-    "A-3 kasir bisa pakai tanpa pelatihan",
-    "A-4 angka NFR (p95, RTO, threshold)",
-    "A-5 Reach RICE & estimasi dev-week",
-    "A-6 tarif PPN berlaku & kewajiban teknis UU PDP (cek DJP + JDIH sebelum modul pajak)",
-    "A-7 jam operasional & cut-off tutup buku 03:00 WIB",
-    "A-8 ukuran pasar 321k-642k konter (estimasi, jangan dikutip sebagai fakta)",
-    "A-9 churn 5-8% per bulan"
+  "traps": [
+    "postgres:18 WAJIB mount ke /var/lib/postgresql (bukan /data) — docker-library/postgres#1259",
+    "Redis: requirepass aktif + protected-mode yes; tanpa password, klien host Windows ditolak 'DENIED ... protected mode'",
+    "Docker Desktop mati sendiri setelah ~15 menit idle => error koneksi menyamar sebagai bug kode. Cek 'docker ps' dulu.",
+    "PowerShell: \\\"$i:\\\" salah parse => pakai \\\"{0}:\\\" -f $i",
+    "Agent 'fixer'/'devops' tidak selalu tersedia; 'implementer'/'qa-verifier' lebih stabil. Error dispatch BUKAN kegagalan kode.",
+    "Lane subagent bisa mati setelah menulis sebagian file => selalu verifikasi artefak di disk",
+    "verify.ps1 SKIP = belum diuji, bukan lulus",
+    "Rate limiter Laravel: RateLimiter::for di bootstrap/app.php gagal (facade belum root) => daftarkan di AppServiceProvider::boot",
+    "Next.js dev: hapus .next lalu restart kalau route baru 404 walau file ada",
+    "Test yang commit transaksi (untuk menguji DEFERRED trigger) tidak bisa rollback lagi => pakai kode/entry_no unik per percobaan, jangan andalkan cleanup",
+    "journal_lines/audit_logs append-only => tidak bisa DELETE untuk cleanup test",
+    "verify.ps1 memindai literal port 3000/8080/5000 di kode — termasuk di test fixture. Pilih nilai lain.",
+    "journal_entries memakai kolom posted_by (bukan user_id) dan users memakai password_hash (bukan password)"
   ]
 }
