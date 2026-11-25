@@ -32,11 +32,11 @@ Kritik + gap analysis terdokumentasi untuk vision-input KONTER OS, cukup tajam u
 | T14 | Verifikasi independen + pilot 14 hari | @qa-verifier + @reviewer | ⏳ Queued | — |
 
 ## Blokir & Risiko
-- **T9 menahan seluruh build.** 6 lane sepakat: dilarang koding sebelum owner menyetujui `DECISION_LOG.md` + `SPEC.md`. D1/D5 (tujuan & target konter), stack, dan D2/D4 (platform & koneksi) hanya owner yang bisa memutuskan.
-- E-1/E-2 (validasi pasar & willingness to pay) **wajib manusia**: wawancara pemilik konter nyata. Agent dilarang mensimulasikan pelanggan — hasilnya akan mengonfirmasi apa pun yang kita harapkan.
-- Lane read-only (@oracle, @security-reviewer) tidak menulis file; Orchestrator yang menyimpan outputnya.
-- Klaim kompetitor/harga/regulasi tanpa URL = klaim kosong. Tarif PPN & kewajiban UU PDP masih bertanda [PERLU RISET] sampai diverifikasi ke DJP/JDIH.
-- Gap review N-1..N-10 (tanggal bisnis, pembulatan kembalian, penomoran dokumen, PO parsial, sengketa provider, petty cash, hardware, dedup pelanggan, SLA dukungan, ekspor data) belum masuk SPEC.
+- **Repo dibekukan (2026-11-25).** Owner memilih menyerahkan pekerjaan ke AI agent lain. Semua lane subagent dihentikan supaya tidak ada penulis ganda. Titik masuk berikutnya: `HANDOFF.md` + `plan.json`.
+- Baseline git sudah dibuat (commit `0a02414`, 129 file) sehingga agent berikutnya punya titik kembali.
+- **Validasi pasar (E-1/E-2) tetap dilewati** (D-004). Asumsi A-1..A-3 belum terbukti; dilarang dipakai sebagai fakta.
+- Tarif PPN & kewajiban teknis UU PDP masih `[PERLU RISET]` (KI-01) — wajib cek DJP + JDIH sebelum modul pajak.
+- Gap review N-7 (matriks hardware printer/scanner) & N-9 (SLA dukungan pelanggan) belum punya pemilik lane.
 
 ## Ringkasan
-Progress 12/17 done · **Gate 1 (kontrak) SELESAI — menunggu persetujuan owner atas SPEC v1** · Lane aktif: 0 · Blocked: 0 · Gate 2 belum dibuka sesuai aturan D-016
+Progress 12/17 task · Gate 1 SELESAI · Gate 2 SEDANG JALAN (verify.ps1 exit 1: PASS=5 SKIP=2 FAIL=3) · Lane aktif: 0 (dibekukan untuk serah terima) · Rincian pekerjaan berikutnya di `HANDOFF.md` §3 dan `plan.json`
