@@ -144,6 +144,11 @@ else {
 
 # ---------------------------------------------------------------------------
 # LANGKAH 3 - larangan port hardcode 3000 / 8080 / 5000 pada kode aplikasi
+#
+# Deteksi memakai KONTEKS port, bukan angka telanjang. Alasan: angka 5000 juga
+# sah sebagai data domain (kode akun COA "5000 HPP Barang" dari
+# database-design.md 6C). Menandai angka telanjang memaksa domain memutar balik
+# mengikuti aturan lint, bukan sebaliknya.
 # ---------------------------------------------------------------------------
 $forbiddenPorts = @(3000, 8080, 5000)
 $scanRoots = @('backend', 'frontend') | Where-Object { Test-Path -LiteralPath $_ }
@@ -163,7 +168,10 @@ else {
             foreach ($line in (Get-Content -LiteralPath $file.FullName -ErrorAction SilentlyContinue)) {
                 $lineNo++
                 foreach ($port in $forbiddenPorts) {
-                    if ($line -match "\b$port\b") {
+                    # (a) dipakai sebagai port setelah titik dua: ":5000", "localhost:5000"
+                    # (b) ditulis sebagai konfigurasi port: "PORT=5000", "'port' => 5000", "port: 5000"
+                    $looksLikePort = ($line -match ":\s*$port\b") -or ($line -match "(?i)\bport\b[^0-9]{0,12}$port\b")
+                    if ($looksLikePort) {
                         $relative = $file.FullName.Substring($script:RepoRoot.Length).TrimStart('\', '/')
                         $portHits.Add(("{0}:{1} -> {2}" -f $relative, $lineNo, $line.Trim()))
                     }
@@ -172,10 +180,10 @@ else {
         }
     }
     if ($portHits.Count -eq 0) {
-        Write-Result -Status PASS -Name 'Tidak ada port terlarang 3000/8080/5000 di kode' -Command ("pindai: " + ($scanRoots -join ', '))
+        Write-Result -Status PASS -Name 'Tidak ada port terlarang 3000/8080/5000 di kode' -Command ("pindai konteks port: " + ($scanRoots -join ', '))
     }
     else {
-        Write-Result -Status FAIL -Name 'Tidak ada port terlarang 3000/8080/5000 di kode' -Command ("pindai: " + ($scanRoots -join ', ')) -Detail (($portHits | Select-Object -First 10) -join ' | ')
+        Write-Result -Status FAIL -Name 'Tidak ada port terlarang 3000/8080/5000 di kode' -Command ("pindai konteks port: " + ($scanRoots -join ', ')) -Detail (($portHits | Select-Object -First 10) -join ' | ')
     }
 }
 

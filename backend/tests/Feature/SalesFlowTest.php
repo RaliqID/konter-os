@@ -39,7 +39,7 @@ final class SalesFlowTest extends TestCase
     {
         parent::setUp();
 
-        $this->runTag = substr(str_replace('-', '', (string) Str::uuid7()), 0, 10);
+        $this->runTag = Str::lower(Str::random(10));
 
         $this->tenantId = (string) TenantSeeder::DEFAULT_TENANT_ID;
         $migrator = DB::connection('pgsql_migrator');
