@@ -60,6 +60,39 @@ final class DocumentNumberService
     }
 
     /**
+     * Nomor urut mentah (integer) untuk dokumen yang memakai kolom bigint,
+     * mis. `journal_entries.entry_no`. Counter global per tenant (period '000000')
+     * supaya nomor tidak pernah berulang antar bulan.
+     */
+    public function nextSequence(string $tenantId, string $branchId, string $docType): int
+    {
+        $connection = DB::getDefaultConnection();
+
+        for ($attempt = 1; $attempt <= self::RETRY_LIMIT; $attempt++) {
+            try {
+                $row = DB::connection($connection)->selectOne(
+                    <<<'SQL'
+                        INSERT INTO document_counters (tenant_id, branch_id, doc_type, period, last_no)
+                        VALUES (?, ?, ?, '000000', 1)
+                        ON CONFLICT (tenant_id, branch_id, doc_type, period)
+                        DO UPDATE SET last_no = document_counters.last_no + 1
+                        RETURNING last_no
+                    SQL,
+                    [$tenantId, $branchId, $docType],
+                );
+
+                return (int) ($row->last_no ?? 0);
+            } catch (UniqueConstraintViolationException|QueryException $exception) {
+                if ($attempt === self::RETRY_LIMIT) {
+                    throw $exception;
+                }
+            }
+        }
+
+        throw new \RuntimeException('Gagal mengalokasikan nomor urut dokumen.');
+    }
+
+    /**
      * Tanggal bisnis memakai cut-off tenant (D-010, spec.md §6.1).
      */
     public function businessDate(string $tenantId, ?\DateTimeImmutable $now = null): string

@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\V1\HealthController;
 use App\Modules\Identity\Http\Controllers\AuthController;
+use App\Modules\Sales\Http\Controllers\SaleController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
@@ -31,5 +32,13 @@ Route::prefix('v1')->group(function (): void {
                 'email' => $user?->getAttribute('email'),
             ];
         })->name('api.v1.user');
+
+        // Penjualan (G3-2). Idempotency dikunci di dalam transaksi service.
+        Route::post('/sales', [SaleController::class, 'store'])
+            ->middleware('throttle:60,1')
+            ->name('api.v1.sales.store');
+
+        Route::get('/sales/{sale}', [SaleController::class, 'show'])
+            ->name('api.v1.sales.show');
     });
 });
