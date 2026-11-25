@@ -1,0 +1,254 @@
+@import "tailwindcss";
+
+/* Token desain: docs/07_REVIEW/06-uiux-critique.md §10. Komponen tidak memakai hex mentah. */
+@theme {
+  --spacing: 0.25rem;
+
+  /* Primitif (§10.3) */
+  --color-ink-900: #101614;
+  --color-ink-700: #3f4a45;
+  --color-ink-600: #5f6b66;
+  --color-ink-400: #8a948f;
+  --color-ink-100: #e9ecea;
+  --color-ink-50: #f0f2f1;
+  --color-paper-0: #f7f8f7;
+  --color-line-subtle: #e2e6e3;
+  --color-line-default: #cdd4d0;
+  --color-line-strong: #7e8c86;
+  --color-teal-700: #0e6e64;
+  --color-teal-800: #0a544c;
+  --color-teal-50: #e1f0ec;
+  --color-green-700: #146b3d;
+  --color-green-50: #e6f4ec;
+  --color-amber-700: #8a5300;
+  --color-amber-50: #fdf1dc;
+  --color-red-700: #b3261e;
+  --color-red-50: #fbe9e8;
+  --color-blue-700: #1f5fa8;
+  --color-blue-50: #e7f0fa;
+  --color-rust-700: #a3211b;
+
+  /* Semantik (§10.3) */
+  --color-surface-0: var(--color-paper-0);
+  --color-surface-1: #ffffff;
+  --color-surface-2: var(--color-ink-50);
+  --color-surface-3: var(--color-ink-100);
+  --color-surface-selected: var(--color-teal-50);
+  --color-primary: var(--color-ink-900);
+  --color-secondary: var(--color-ink-700);
+  --color-muted: var(--color-ink-600);
+  --color-disabled: var(--color-ink-400);
+  --color-on-brand: #ffffff;
+  --color-brand: var(--color-teal-700);
+  --color-brand-strong: var(--color-teal-800);
+  --color-negative: var(--color-rust-700);
+  --color-focus: var(--color-teal-700);
+
+  /* Radius (§10.4) */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+
+  /* Shadow (§10.5) */
+  --shadow-e1: 0 1px 2px rgb(16 22 20 / 0.06);
+  --shadow-e2: 0 1px 2px rgb(16 22 20 / 0.05), 0 4px 8px -2px rgb(16 22 20 / 0.08);
+  --shadow-e3: 0 2px 4px rgb(16 22 20 / 0.06), 0 12px 24px -6px rgb(16 22 20 / 0.12);
+
+  /* Tipografi (§10.2) */
+  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-condensed: "IBM Plex Sans Condensed", "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: 1rem;
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1rem;
+  --text-sm: 0.8125rem;
+  --text-sm--line-height: 1.25rem;
+  --text-base: 0.875rem;
+  --text-base--line-height: 1.25rem;
+  --text-md: 1rem;
+  --text-md--line-height: 1.5rem;
+  --text-lg: 1.125rem;
+  --text-lg--line-height: 1.75rem;
+  --text-xl: 1.375rem;
+  --text-xl--line-height: 1.875rem;
+  --text-2xl: 1.75rem;
+  --text-2xl--line-height: 2.25rem;
+  --text-3xl: 2.25rem;
+  --text-3xl--line-height: 2.75rem;
+}
+
+@layer base {
+  html {
+    color-scheme: light;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    background-color: var(--color-surface-0);
+    color: var(--color-primary);
+    font-family: var(--font-sans);
+    font-size: var(--text-base);
+    line-height: var(--text-base--line-height);
+    overflow-x: clip;
+  }
+
+  /* Ring fokus tidak pernah dihapus (§9.2) */
+  :focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-condensed);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+@utility tabular {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
+@layer components {
+  .skip-link {
+    position: fixed;
+    top: -4rem;
+    left: 1rem;
+    z-index: 60;
+    border-radius: var(--radius-sm);
+    background-color: var(--color-brand);
+    color: var(--color-on-brand);
+    padding: 0.625rem 1rem;
+    font-size: var(--text-sm);
+    transition: top 150ms ease-out;
+  }
+
+  .skip-link:focus-visible {
+    top: 1rem;
+  }
+
+  .card {
+    border-radius: var(--radius-md);
+    border: 1px solid var(--color-line-subtle);
+    background-color: var(--color-surface-1);
+    box-shadow: var(--shadow-e1);
+  }
+
+  .btn-primary,
+  .btn-secondary,
+  .btn-danger {
+    display: inline-flex;
+    min-height: 2.75rem;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    border-radius: var(--radius-sm);
+    padding-inline: 1rem;
+    font-size: var(--text-sm);
+    font-weight: 500;
+    transition:
+      background-color 150ms ease-out,
+      color 150ms ease-out,
+      border-color 150ms ease-out;
+  }
+
+  .btn-primary {
+    background-color: var(--color-brand);
+    color: var(--color-on-brand);
+  }
+
+  .btn-primary:hover:not(:disabled) {
+    background-color: var(--color-brand-strong);
+  }
+
+  .btn-secondary {
+    border: 1px solid var(--color-line-default);
+    background-color: var(--color-surface-1);
+    color: var(--color-primary);
+  }
+
+  .btn-secondary:hover:not(:disabled) {
+    background-color: var(--color-surface-2);
+  }
+
+  .btn-danger {
+    border: 1px solid var(--color-red-700);
+    background-color: var(--color-red-700);
+    color: var(--color-on-brand);
+  }
+
+  .btn-primary:disabled,
+  .btn-secondary:disabled,
+  .btn-danger:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  .field-input {
+    min-height: 2.75rem;
+    width: 100%;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--color-line-default);
+    background-color: var(--color-surface-1);
+    padding-inline: 0.75rem;
+    font-size: var(--text-md);
+    color: var(--color-primary);
+  }
+
+  .field-input::placeholder {
+    color: var(--color-disabled);
+  }
+
+  .field-input[aria-invalid="true"] {
+    border-color: var(--color-red-700);
+  }
+
+  .nav-link {
+    display: flex;
+    min-height: 2.75rem;
+    align-items: center;
+    gap: 0.75rem;
+    border-radius: var(--radius-sm);
+    padding-inline: 0.75rem;
+    font-size: var(--text-base);
+    color: var(--color-secondary);
+  }
+
+  .nav-link:hover {
+    background-color: var(--color-surface-2);
+    color: var(--color-primary);
+  }
+
+  .nav-link[aria-current="page"] {
+    background-color: var(--color-surface-selected);
+    color: var(--color-primary);
+    font-weight: 500;
+  }
+
+  .chip {
+    display: inline-flex;
+    min-height: 1.75rem;
+    align-items: center;
+    gap: 0.25rem;
+    border-radius: var(--radius-xs);
+    border: 1px solid var(--color-line-subtle);
+    padding-inline: 0.5rem;
+    font-size: var(--text-xs);
+    color: var(--color-secondary);
+  }
+}
+

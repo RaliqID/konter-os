@@ -1,0 +1,109 @@
+# ENGINEERING_LESSONS.md — KONTER OS
+
+> Log pelajaran kegagalan permanen. Tujuan: agent tidak mengulang kesalahan yang sudah terbukti.
+> Aturan: entri hanya masuk bila kegagalan sudah **terbukti** dari artefak review atau pilot nyata — bukan prediksi.
+> Setiap entri: **Judul | Gejala | Akar masalah | Aturan pencegah | Cara verifikasi**.
+> Hasil pilot 14 hari (D-004) wajib dicatat di sini, bukan dibiarkan lisan.
+
+Status entri: `Terbukti dari review` (dapat ditambahkan `Dikonfirmasi pilot` setelah uji lapangan).
+Tanggal seed: 2026-11-25.
+
+---
+
+## L-01 — Ledger single-entry tidak bisa direkonsiliasi
+
+- **Gejala**: saldo kas, piutang, dan laba tidak pernah menutup; tutup buku mustahil; audit pajak gagal.
+- **Akar masalah**: `financial_entries` single-entry tanpa pasangan debit/kredit → tidak ada trial balance; saldo hanya agregat yang tidak dapat direkonsiliasi ke sumbernya.
+- **Aturan pencegah**: semua pergerakan nilai dicatat sebagai `journal_entries` + `journal_lines` (double-entry); semua modul (POS, pembelian, pengeluaran, piutang, utang, digital) memposting jurnal di transaksi DB yang sama; jurnal tidak balance = COMMIT gagal (deferred constraint trigger), bukan diam-diam salah.
+- **Cara verifikasi**: `SUM(debit) == SUM(credit)` per `journal_entry` diuji mekanis sebagai invariant gate; trial balance menutup untuk setiap periode tutup buku.
+- **Rujukan**: `DECISION_LOG.md` D-005 · `docs/07_REVIEW/00-RINGKASAN-KRITIK.md` §2 C, §1 arsitektur.
+
+---
+
+## L-02 — `stock_movements` tanpa `unit_cost` per movement membuat HPP drift
+
+- **Gejala**: HPP aksesoris melenceng terhadap kenyataan; laba terlihat benar di awal lalu terakumulasi salah; diskon/penjualan parsial tidak bisa dialokasikan.
+- **Akar masalah**: cost layer tidak menempel pada pergerakan stok; unit cost rata-rata bergerak menyimpan nilai pecahan (7 unit @ Rp1.500.000 = Rp214.285,714/unit) yang hilang saat dibulatkan per baris tanpa jejak.
+- **Aturan pencegah**: tiap movement stok menyimpan `unit_cost` sendiri (`numeric(19,4)`); metode costing = MAC (perpetual moving average) untuk aksesoris/consumable dan specific identification per IMEI/serial untuk device; LIFO dilarang.
+- **Cara verifikasi**: rekonstruksi HPP dari `stock_movements` harus sama dengan saldo akun HPP di jurnal; `MoneyTypeTest` menolak kolom FLOAT/DOUBLE dan menuntut `SUM(items) == total`.
+- **Rujukan**: `DECISION_LOG.md` D-006 · `docs/07_REVIEW/00-RINGKASAN-KRITIK.md` K-1.
+
+---
+
+## L-03 — Menunda `tenant_id`/RLS membuat retrofit mahal
+
+- **Gejala**: bila isolasi tenant ditambahkan setelah ada data produksi, muncul backfill primary key + policy di puluhan tabel berisi data nyata → risiko data loss.
+- **Akar masalah**: skema ditulis single-tenant-dulu lalu "ditambah tenant nanti"; kolom tenant dan policy RLS tidak ada sejak migration pertama.
+- **Aturan pencegah**: satu database, shared schema, `tenant_id` di **setiap** tabel (bukan `store_id`) + `branch_id` di tabel operasional; RLS `FORCE` aktif sejak migration pertama; empat lapis (middleware tenant sebelum route binding → Eloquent global scope fail-closed → RLS → unique index komposit).
+- **Cara verifikasi**: `TenantIsolationTest` + `RlsBypassTest` hijau sebelum fitur apa pun; route baru tanpa entri matriks isolasi = test gagal.
+- **Rujukan**: `DECISION_LOG.md` D-007 · `docs/07_REVIEW/00-RINGKASAN-KRITIK.md` §2 D, K-5.
+
+---
+
+## L-04 — Audit log yang bisa diedit admin = dekorasi
+
+- **Gejala**: admin bisa mengubah atau menghapus riwayat; semua bukti fraud hilang; klaim "tidak ada perubahan histori transaksi secara diam-diam" bohong.
+- **Akar masalah**: `audit_logs` diperlakukan sebagai tabel biasa (bisa `UPDATE`/`DELETE`) tanpa hash chain dan tanpa anchor di luar database.
+- **Aturan pencegah**: `audit_logs` append-only — `REVOKE UPDATE, DELETE` + trigger `RAISE EXCEPTION` + hash chain + anchor harian ke object storage WORM **di luar** VPS; setiap aksi yang menyentuh uang/stok wajib menghasilkan baris audit.
+- **Cara verifikasi**: uji mencoba `UPDATE`/`DELETE` pada `audit_logs` → harus gagal; verifikasi hash chain utuh; keberadaan anchor harian di object storage.
+- **Rujukan**: `DECISION_LOG.md` D-008 · `docs/07_REVIEW/00-RINGKASAN-KRITIK.md` §2 E · `docs/07_REVIEW/03-security-critique.md` §5.
+
+---
+
+## L-05 — Backup yang belum pernah direstore bukan backup
+
+- **Gejala**: saat DB corrupt baru ketahuan dump rusak / terenkripsi tanpa kunci / tersimpan di disk yang sama.
+- **Akar masalah**: backup diperlakukan sebagai fitur/otomasi yang "selesai dibuat", bukan sebagai kemampuan pemulihan yang diuji; restore test ditunda ke minggu 12–13.
+- **Aturan pencegah**: backup 3-2-1 terenkripsi di sisi klien (kunci di luar VPS) + Object Lock/WORM; **backup dianggap tidak ada sampai restore drill pertama lulus**; drill bulanan dengan RTO terukur; backup & recovery testing tidak boleh ditunda ke fase akhir.
+- **Cara verifikasi**: laporan drill bulanan dengan angka RTO dan RPO nyata, plus 5 query integritas + 1 skenario POS end-to-end pada DB hasil restore.
+- **Rujukan**: `DECISION_LOG.md` D-012 · `docs/07_REVIEW/04-ops-critique.md` §4.4 · `docs/07_REVIEW/00-RINGKASAN-KRITIK.md` §2 F.
+
+---
+
+## L-06 — RLS tembus oleh superuser & owner tabel tanpa FORCE
+
+- **Gejala**: policy RLS aktif tetapi data tenant lain tetap terlihat; isolasi tenant lolos tes manual namun bocor di produksi.
+- **Akar masalah**: `ROW LEVEL SECURITY` tanpa `FORCE` tidak berlaku untuk pemilik tabel; superuser (dan role dengan `BYPASSRLS`) melewati policy sepenuhnya.
+- **Aturan pencegah**: RLS wajib `FORCE ROW LEVEL SECURITY`; `SET LOCAL app.tenant_id` per transaksi (bukan `SET` sesi) karena connection pool; aplikasi tidak memakai role superuser/owner tabel; batas RLS diuji eksplisit.
+- **Cara verifikasi**: `RlsBypassTest` (query lintas tenant harus gagal di semua jalur: middleware, Eloquent scope, RLS) hijau sebelum fitur apa pun.
+- **Rujukan**: `DECISION_LOG.md` D-007 · `docs/07_REVIEW/00-RINGKASAN-KRITIK.md` D11.
+
+---
+
+## L-07 — PWA yang men-cache data keuangan bocor antar kasir
+
+- **Gejala**: di PC kasir bergantian, data kasir sebelumnya terlihat oleh kasir berikutnya.
+- **Akar masalah**: service worker men-cache response berisi data keuangan, dan cache tidak dibersihkan saat logout.
+- **Aturan pencegah**: data keuangan **dilarang** masuk cache service worker; logout wajib purge cache + IndexedDB; cache hanya untuk aset statis dan data baca non-sensitif.
+- **Cara verifikasi**: setelah logout, inspeksi cache storage & IndexedDB kosong dari data keuangan; login user berbeda tidak melihat sisa data pengguna sebelumnya.
+- **Rujukan**: `docs/07_REVIEW/00-RINGKASAN-KRITIK.md` §2 M, §7 aturan 10 · `DECISION_LOG.md` D-003.
+
+---
+
+## L-08 — `numeric` vs `float` & `Number` JavaScript
+
+- **Gejala**: off-by-one-sen permanen di seluruh laporan; `0.1 + 0.2` tidak sama dengan `0.3`; total keranjang tidak sama dengan jumlah baris.
+- **Akar masalah**: uang disimpan/diyumlah sebagai `float`/`double`, dan JSON nominal diparsing JS menjadi `Number` tanpa decimal library.
+- **Aturan pencegah**: uang `numeric(19,2)`, unit cost `numeric(19,4)`, qty `numeric(18,3)`; pembulatan half-up ke 2 desimal saat posting jurnal; uang lintas API = **string**; frontend wajib decimal lib; dilarang `float`/`double` di kolom cache dan payload JSON.
+- **Cara verifikasi**: `MoneyTypeTest` — tidak ada kolom FLOAT/DOUBLE di skema, dan `SUM(items) == total` — masuk gate rilis.
+- **Rujukan**: `DECISION_LOG.md` D-006 · `docs/07_REVIEW/00-RINGKASAN-KRITIK.md` K-1.
+
+---
+
+## L-09 — Idempotency harus constraint DB, bukan cek aplikasi
+
+- **Gejala**: double-click dan retry queue menghasilkan stok ganda, transaksi ganda, uang tidak cocok; job panjang dieksekusi dua kali.
+- **Akar masalah**: proteksi duplikat berupa pengecekan aplikasi ("sudah diproses?") yang rentan race condition; `retry_after` queue lebih kecil dari `timeout` job.
+- **Aturan pencegah**: `idempotency_keys` dengan `UNIQUE(tenant_id, scope, key)` — enforcement di DB; klien mengirim key per aksi logis, duplikat mengembalikan hasil asli; callback provider diverifikasi signature raw-body + `UNIQUE(provider, event_id)`; `retry_after` (Redis) wajib > `--timeout` job.
+- **Cara verifikasi**: test mengirim dua request dengan key sama secara paralel → hanya satu baris tertulis, kedua respons identik; test memastikan job yang sama tidak menulis dua kali.
+- **Rujukan**: `DECISION_LOG.md` D-008 · `docs/07_REVIEW/04-ops-critique.md` §7.1 · `docs/07_REVIEW/00-RINGKASAN-KRITIK.md` §2 I.
+
+---
+
+## L-10 — Definisi "jumlah debit = kredit" harus diuji mekanis, bukan dipercaya
+
+- **Gejala**: jurnal yang tidak balance lolos ke produksi karena "sudah dicek manual" atau "kode seharusnya benar".
+- **Akar masalah**: invariant akuntansi tidak dijadikan gerbang otomatis; kebenaran ledger bergantung pada disiplin manusia/agent.
+- **Aturan pencegah**: invariant dijalankan sebagai harness otomatis (INV-1..INV-10) di CI **sebelum** fitur keuangan ditambahkan; jurnal tidak balance gagal di COMMIT sebagai deferred constraint trigger.
+- **Cara verifikasi**: harness invariant hijau di CI; build gagal bila ada satu `journal_entry` dengan `SUM(debit) != SUM(credit)`.
+- **Rujukan**: `DECISION_LOG.md` D-005 · `docs/07_REVIEW/00-RINGKASAN-KRITIK.md` §6 langkah 8 · `docs/07_REVIEW/02-architecture-critique.md` §10.

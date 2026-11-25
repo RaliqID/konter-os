@@ -1,0 +1,49 @@
+# KONTER OS — berkas yang TIDAK boleh masuk repo.
+# Aturan: rahasia produksi tidak pernah di-commit (AGENTS.md §3.3, 04-ops-critique §5.5).
+
+# Rahasia & environment
+.env
+.env.*
+!.env.example
+
+# PHP / Laravel
+/backend/vendor/
+/backend/storage/*.key
+/backend/storage/logs/*.log
+/backend/bootstrap/cache/*.php
+/backend/public/build/
+/backend/public/hot
+/backend/.phpunit.cache/
+/backend/.phpunit.result.cache
+.php-cs-fixer.cache
+.phpunit.result.cache
+
+# Node / Next.js
+node_modules/
+/frontend/.next/
+/frontend/out/
+/frontend/coverage/
+/frontend/next-env.d.ts
+npm-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Build & artefak lain
+dist/
+build/
+*.tsbuildinfo
+coverage/
+
+# Backup & dump lokal (jangan pernah ikut ke git)
+/infrastructure/backups/
+/backups/
+*.dump
+*.sql.gz
+
+# Editor & OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini
