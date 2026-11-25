@@ -325,13 +325,18 @@ else {
 # ---------------------------------------------------------------------------
 $migrationLabel = 'Migrasi naik-turun (migrate + migrate:rollback) di DB sementara'
 $migrationsDir = 'backend/database/migrations'
+$composeEnvFile = if (Test-Path -LiteralPath 'infrastructure/.env') { 'infrastructure/.env' } else { 'infrastructure/.env.example' }
 $envFileMap = Get-EnvFileMap -Path 'infrastructure/.env'
 $exampleMap = Get-EnvFileMap -Path 'infrastructure/.env.example'
 $dbPort = 5433
 if ($envFileMap.Contains('POSTGRES_PORT')) { $dbPort = [int]$envFileMap['POSTGRES_PORT'] }
 elseif ($exampleMap.Contains('POSTGRES_PORT')) { $dbPort = [int]$exampleMap['POSTGRES_PORT'] }
-$dbUser = if ($envFileMap.Contains('POSTGRES_USER')) { [string]$envFileMap['POSTGRES_USER'] } else { 'konter_migrator' }
-$dbPassword = if ($envFileMap.Contains('POSTGRES_PASSWORD')) { [string]$envFileMap['POSTGRES_PASSWORD'] } else { 'change-me-migrator-local' }
+$dbUser = if ($envFileMap.Contains('POSTGRES_USER')) { [string]$envFileMap['POSTGRES_USER'] }
+    elseif ($exampleMap.Contains('POSTGRES_USER')) { [string]$exampleMap['POSTGRES_USER'] }
+    else { 'konter_migrator' }
+$dbPassword = if ($envFileMap.Contains('POSTGRES_PASSWORD')) { [string]$envFileMap['POSTGRES_PASSWORD'] }
+    elseif ($exampleMap.Contains('POSTGRES_PASSWORD')) { [string]$exampleMap['POSTGRES_PASSWORD'] }
+    else { 'change-me-migrator-local' }
 
 if ($SkipDb) {
     Write-Result -Status SKIP -Name $migrationLabel -Detail 'SKIP (-SkipDb diminta operator)'
@@ -343,7 +348,7 @@ elseif (-not (Test-Path -LiteralPath (Join-Path $backendDir 'vendor'))) {
     Write-Result -Status SKIP -Name $migrationLabel -Detail 'SKIP (backend/vendor/ belum ada)'
 }
 elseif (-not (Test-PortOpen -ComputerName '127.0.0.1' -Port $dbPort)) {
-    Write-Result -Status SKIP -Name $migrationLabel -Detail ("SKIP (DB tidak terjangkau di 127.0.0.1:{0} - jalankan `docker compose -f infrastructure/docker-compose.yml up -d postgres`)" -f $dbPort)
+    Write-Result -Status SKIP -Name $migrationLabel -Detail ("SKIP (DB tidak terjangkau di 127.0.0.1:{0} - jalankan: docker compose -f infrastructure/docker-compose.yml --env-file {1} up -d postgres)" -f $dbPort, $composeEnvFile)
 }
 else {
     $psqlMode = $null
@@ -360,11 +365,14 @@ else {
     }
     else {
         $tempDb = 'konter_verify_' + ([guid]::NewGuid().ToString('N').Substring(0, 8))
+        if ($tempDb -notmatch '^konter_verify_[a-f0-9]{8}$') {
+            throw ("Nama DB sementara tidak valid: {0}" -f $tempDb)
+        }
 
         function Invoke-Sql {
             param([string]$Database, [string]$Sql)
             if ($psqlMode -eq 'docker') {
-                $a = @('compose', '-f', $composeFile, 'exec', '-T', 'postgres',
+                $a = @('compose', '-f', $composeFile, '--env-file', $composeEnvFile, 'exec', '-T', 'postgres',
                     'psql', '-U', $dbUser, '-d', $Database, '-v', 'ON_ERROR_STOP=1', '-tAc', $Sql)
                 return Invoke-Native -File 'docker' -Arguments $a
             }
@@ -381,12 +389,14 @@ else {
             Write-Result -Status FAIL -Name $migrationLabel -Command "CREATE DATABASE $tempDb" -Detail $create.Output
         }
         else {
+            $previousConnection = $env:DB_CONNECTION
             $previousDb = $env:DB_DATABASE
             $previousHost = $env:DB_HOST
             $previousPort = $env:DB_PORT
             $previousUser = $env:DB_USERNAME
             $previousPassword = $env:DB_PASSWORD
             try {
+                $env:DB_CONNECTION = 'pgsql'
                 $env:DB_DATABASE = $tempDb
                 $env:DB_HOST = '127.0.0.1'
                 $env:DB_PORT = "$dbPort"
@@ -408,6 +418,7 @@ else {
                 }
             }
             finally {
+                $env:DB_CONNECTION = $previousConnection
                 $env:DB_DATABASE = $previousDb
                 $env:DB_HOST = $previousHost
                 $env:DB_PORT = $previousPort
@@ -415,7 +426,7 @@ else {
                 $env:DB_PASSWORD = $previousPassword
                 $cleanup = Invoke-Sql -Database 'postgres' -Sql "DROP DATABASE IF EXISTS $tempDb WITH (FORCE)"
                 if ($cleanup.ExitCode -ne 0) {
-                    Write-Host ("        peringatan: gagal drop DB sementara {0}: {1}" -f $tempDb, $cleanup.Output)
+                    Write-Host ("        peringatan: gagal drop DB sementara {0} - {1}" -f $tempDb, $cleanup.Output)
                 }
             }
         }

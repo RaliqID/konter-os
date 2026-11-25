@@ -18,11 +18,20 @@ return [
     |
     */
 
-    'stateful' => explode(',', env('SANCTUM_STATEFUL_DOMAINS', sprintf(
-        '%s%s',
-        'localhost,localhost:3000,127.0.0.1,127.0.0.1:8000,::1',
-        Sanctum::currentApplicationUrlWithPort(),
-        // Sanctum::currentRequestHost(),
+    'stateful' => array_values(array_filter(array_map(
+        static fn (string $domain): string => trim($domain),
+        explode(',', (string) env('SANCTUM_STATEFUL_DOMAINS', sprintf(
+            '%s%s%s',
+            'localhost,localhost:4243,127.0.0.1,127.0.0.1:4242,127.0.0.1:4243,::1',
+            Sanctum::currentApplicationUrlWithPort(),
+            is_string(env('FRONTEND_URL')) && env('FRONTEND_URL') !== ''
+                ? ','.(string) parse_url((string) env('FRONTEND_URL'), PHP_URL_HOST).(
+                    parse_url((string) env('FRONTEND_URL'), PHP_URL_PORT) !== null
+                        ? ':'.parse_url((string) env('FRONTEND_URL'), PHP_URL_PORT)
+                        : ''
+                )
+                : '',
+        ))),
     ))),
 
     /*

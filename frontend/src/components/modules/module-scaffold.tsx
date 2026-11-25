@@ -8,7 +8,7 @@ import { useResource } from "@/lib/use-resource";
 
 import { Empty } from "@/components/states/empty";
 import { Error as ErrorState } from "@/components/states/error";
-import { Loading } from "@/components/states/loading";
+import { Loading, type LoadingVariant } from "@/components/states/loading";
 import { StaleBanner } from "@/components/states/stale-banner";
 import { PageHeader } from "@/components/shell/page-header";
 
@@ -23,6 +23,8 @@ export interface ModuleScaffoldProps {
   capabilities: readonly string[];
   emptyTitle: string;
   emptyDescription: string;
+  loadingVariant?: LoadingVariant;
+  blockedAction?: string;
 }
 
 /**
@@ -37,12 +39,14 @@ export function ModuleScaffold({
   capabilities,
   emptyTitle,
   emptyDescription,
+  loadingVariant = "table",
+  blockedAction,
 }: ModuleScaffoldProps) {
   const resource = useResource<unknown>(endpoint, (signal) => apiGet<unknown>(endpoint, { signal }));
   const records = resource.data === null ? [] : extractRecords(resource.data);
 
   return (
-    <div>
+    <div className="min-w-0">
       <PageHeader title={title} description={description} />
 
       <section aria-labelledby="lingkup-modul" className="mb-6">
@@ -57,19 +61,32 @@ export function ModuleScaffold({
       </section>
 
       <section aria-labelledby="data-modul">
-        <h2 id="data-modul" className="mb-3 text-xl font-semibold text-primary">
+        <h2 id="data-modul" className="mb-3 break-words text-xl font-semibold text-primary">
           Data dari {endpoint}
         </h2>
 
-        {resource.phase === "loading" && resource.data === null ? <Loading variant="table" rows={4} label={`Memuat ${title}`} /> : null}
+        {resource.phase === "loading" && resource.data === null ? (
+          <Loading variant={loadingVariant} rows={4} label={`Memuat ${title}`} />
+        ) : null}
 
         {resource.phase === "error" && resource.error !== null ? (
-          <ErrorState title={`Tidak bisa memuat ${title.toLowerCase()}`} message={apiErrorMessage(resource.error)} onRetry={resource.reload} />
+          <ErrorState
+            title={`Tidak bisa memuat ${title.toLowerCase()}`}
+            message={apiErrorMessage(resource.error)}
+            onRetry={resource.reload}
+            offline={resource.error.status === 0}
+          />
         ) : null}
 
         {resource.data !== null ? (
           <div className="flex flex-col gap-4">
-            {resource.stale && resource.error !== null ? <StaleBanner syncedAt={resource.syncedAt} offline={resource.error.status === 0} /> : null}
+            {resource.stale && resource.error !== null ? (
+              <StaleBanner
+                syncedAt={resource.syncedAt}
+                offline={resource.error.status === 0}
+                blockedAction={blockedAction}
+              />
+            ) : null}
             {records.length === 0 ? (
               <Empty
                 variant="first-use"

@@ -21,6 +21,15 @@ export interface UseResourceOptions {
   enabled?: boolean;
 }
 
+interface InternalResourceState<T> {
+  requestId: string;
+  phase: ResourcePhase;
+  data: T | null;
+  error: ApiError | null;
+  stale: boolean;
+  syncedAt: string | null;
+}
+
 function toApiError(error: unknown): ApiError {
   if (isApiError(error)) return error;
   return new ApiError(0, "NETWORK", apiErrorMessage(error));
@@ -37,42 +46,78 @@ export function useResource<T>(
 ): Resource<T> {
   const enabled = options.enabled ?? true;
   const loadRef = useRef(load);
-  loadRef.current = load;
+
+  useEffect(() => {
+    loadRef.current = load;
+  });
 
   const [nonce, setNonce] = useState(0);
-  const [state, setState] = useState<Omit<Resource<T>, "reload">>(() => {
+  const requestId = `${key}:${nonce}`;
+
+  const [state, setState] = useState<InternalResourceState<T>>(() => {
     const cached = readCache<T>(key);
     if (cached !== undefined) {
-      return { phase: "loading", data: cached.value, error: null, stale: false, syncedAt: cached.storedAt };
+      return {
+        requestId: "",
+        phase: "loading",
+        data: cached.value,
+        error: null,
+        stale: false,
+        syncedAt: cached.storedAt,
+      };
     }
-    return { phase: enabled ? "loading" : "idle", data: null, error: null, stale: false, syncedAt: null };
+    return {
+      requestId: "",
+      phase: enabled ? "loading" : "idle",
+      data: null,
+      error: null,
+      stale: false,
+      syncedAt: null,
+    };
   });
 
   useEffect(() => {
-    if (!enabled) {
-      setState((previous) => ({ ...previous, phase: "idle", error: null, stale: false }));
-      return;
-    }
+    if (!enabled) return;
 
     const controller = new AbortController();
     let cancelled = false;
-    setState((previous) => ({ ...previous, phase: "loading", error: null }));
 
     loadRef.current(controller.signal).then(
       (value) => {
         if (cancelled) return;
         writeCache(key, value);
-        setState({ phase: "success", data: value, error: null, stale: false, syncedAt: new Date().toISOString() });
+        setState({
+          requestId,
+          phase: "success",
+          data: value,
+          error: null,
+          stale: false,
+          syncedAt: new Date().toISOString(),
+        });
       },
       (error: unknown) => {
         if (cancelled) return;
         const apiError = toApiError(error);
         const cached = readCache<T>(key);
         if (cached !== undefined) {
-          setState({ phase: "success", data: cached.value, error: apiError, stale: true, syncedAt: cached.storedAt });
+          setState({
+            requestId,
+            phase: "success",
+            data: cached.value,
+            error: apiError,
+            stale: true,
+            syncedAt: cached.storedAt,
+          });
           return;
         }
-        setState({ phase: "error", data: null, error: apiError, stale: false, syncedAt: null });
+        setState({
+          requestId,
+          phase: "error",
+          data: null,
+          error: apiError,
+          stale: false,
+          syncedAt: null,
+        });
       },
     );
 
@@ -80,11 +125,41 @@ export function useResource<T>(
       cancelled = true;
       controller.abort();
     };
-  }, [key, nonce, enabled]);
+  }, [key, requestId, enabled]);
 
   const reload = useCallback(() => {
     setNonce((value) => value + 1);
   }, []);
 
-  return { ...state, reload };
+  if (!enabled) {
+    return {
+      phase: "idle",
+      data: state.data,
+      error: null,
+      stale: false,
+      syncedAt: state.syncedAt,
+      reload,
+    };
+  }
+
+  const isPending = state.requestId !== requestId;
+  if (isPending) {
+    return {
+      phase: "loading",
+      data: state.data,
+      error: null,
+      stale: state.stale,
+      syncedAt: state.syncedAt,
+      reload,
+    };
+  }
+
+  return {
+    phase: state.phase,
+    data: state.data,
+    error: state.error,
+    stale: state.stale,
+    syncedAt: state.syncedAt,
+    reload,
+  };
 }

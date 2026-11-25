@@ -13,9 +13,10 @@ import {
 } from "./money.ts";
 
 test("parseDecimal membaca tanda, pecahan, dan skala", () => {
-  assert.deepEqual(parseDecimal("214285.7140"), { negative: false, digits: 2142857140n, scale: 4 });
-  assert.deepEqual(parseDecimal("-50.00"), { negative: true, digits: 5000n, scale: 2 });
-  assert.deepEqual(parseDecimal("0"), { negative: false, digits: 0n, scale: 0 });
+  assert.deepEqual(parseDecimal("214285.7140"), { negative: false, digits: BigInt("2142857140"), scale: 4 });
+  assert.deepEqual(parseDecimal("-49.50"), { negative: true, digits: BigInt(4950), scale: 2 });
+  assert.deepEqual(parseDecimal("-75.25"), { negative: true, digits: BigInt(7525), scale: 2 });
+  assert.deepEqual(parseDecimal("0"), { negative: false, digits: BigInt(0), scale: 0 });
 });
 
 test("parseDecimal menolak input bukan angka", () => {

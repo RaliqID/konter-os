@@ -1,6 +1,6 @@
 /**
- * Purge state klien pada logout (DECISION_LOG D-003, SPEC §6.15 butir 3):
- * cache memori sesi, Cache Storage (service worker), dan IndexedDB.
+ * Purge state klien pada logout (DECISION_LOG D-003, SPEC §6.15 butir 3, L-07):
+ * cache memori sesi, Cache Storage (service worker), IndexedDB, dan web storage.
  * Data keuangan tidak boleh tertinggal untuk kasir berikutnya di PC bergantian.
  */
 
@@ -15,8 +15,12 @@ export interface PurgeReport {
   storageKeys: string[];
 }
 
-interface IdbFactoryWithDatabases {
-  databases?: () => Promise<Array<{ name?: string }>>;
+interface IdbFactoryWithDatabases extends IDBFactory {
+  databases: () => Promise<Array<{ name?: string }>>;
+}
+
+function hasDatabasesMethod(factory: IDBFactory): factory is IdbFactoryWithDatabases {
+  return "databases" in factory && typeof factory.databases === "function";
 }
 
 function deleteDatabase(name: string): Promise<void> {
@@ -29,10 +33,9 @@ function deleteDatabase(name: string): Promise<void> {
 }
 
 async function listDatabases(): Promise<string[]> {
-  const factory = indexedDB as unknown as IdbFactoryWithDatabases;
-  if (typeof factory.databases !== "function") return FALLBACK_DATABASES;
+  if (!hasDatabasesMethod(indexedDB)) return FALLBACK_DATABASES;
   try {
-    const entries = await factory.databases();
+    const entries = await indexedDB.databases();
     const names = entries.map((entry) => entry.name).filter((name): name is string => typeof name === "string");
     return names.length > 0 ? names : FALLBACK_DATABASES;
   } catch {
@@ -56,12 +59,22 @@ function purgeWebStorage(): string[] {
   return removed;
 }
 
+function notifyServiceWorkerPurge(): void {
+  if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
+  try {
+    navigator.serviceWorker.controller?.postMessage({ type: "PURGE_CACHES" });
+  } catch {
+    // Best-effort notification; CacheStorage tetap dihapus langsung di bawah.
+  }
+}
+
 export async function purgeClientState(): Promise<PurgeReport> {
   const report: PurgeReport = { cacheNames: [], databases: [], storageKeys: [] };
   clearSessionCache();
   if (typeof window === "undefined") return report;
 
   report.storageKeys = purgeWebStorage();
+  notifyServiceWorkerPurge();
 
   if (typeof caches !== "undefined") {
     const names = await caches.keys();
@@ -79,3 +92,6 @@ export async function purgeClientState(): Promise<PurgeReport> {
 
   return report;
 }
+
+/** Alias eksplisit sesuai kontrak purge CacheStorage + IndexedDB + storage sesi saat logout (L-07). */
+export const purgeClientCaches = purgeClientState;

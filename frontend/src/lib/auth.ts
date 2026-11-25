@@ -1,7 +1,7 @@
 "use client";
 
 import { ApiError, apiRequest } from "./api";
-import { purgeClientState, type PurgeReport } from "./purge";
+import { purgeClientCaches, type PurgeReport } from "./purge";
 
 export const LOGOUT_ENDPOINT = "/api/auth/logout";
 
@@ -27,6 +27,6 @@ export async function logout(): Promise<LogoutResult> {
     serverError = error instanceof ApiError ? error.message : "Tidak bisa menghubungi server untuk logout.";
   }
 
-  const purge = await purgeClientState();
+  const purge = await purgeClientCaches();
   return { serverRevoked, serverError, purge };
 }

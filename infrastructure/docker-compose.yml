@@ -109,12 +109,21 @@ services:
       - noeviction
       - --protected-mode
       - "yes"
+      # Wajib: klien dari host (PHP di luar container) ditolak protected-mode
+      # tanpa password. Password dibaca dari infrastructure/.env; PRODUKSI
+      # menggantinya dengan Docker secret (lihat komentar header service ini).
+      - --requirepass
+      - ${REDIS_PASSWORD:?REDIS_PASSWORD wajib diisi di infrastructure/.env}
+    environment:
+      # Dipakai healthcheck di bawah. Tanpa ini `$$REDIS_PASSWORD` kosong di
+      # dalam container dan probe gagal walau server hidup.
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD wajib diisi di infrastructure/.env}
     volumes:
       - redis_data:/data
     ports:
       - "${REDIS_BIND:-127.0.0.1}:${REDIS_PORT:-6390}:6379"
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" ping | grep -q PONG"]
       interval: 10s
       timeout: 3s
       retries: 6

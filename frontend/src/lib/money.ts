@@ -5,6 +5,9 @@
  */
 
 const DECIMAL_PATTERN = /^(-?)(\d+)(?:\.(\d+))?$/;
+const ZERO = BigInt(0);
+const TWO = BigInt(2);
+const TEN = BigInt(10);
 
 export type Decimal = string;
 
@@ -35,10 +38,14 @@ export function parseDecimal(value: string): ParsedDecimal {
   };
 }
 
+function pow10(exponent: number): bigint {
+  return TEN ** BigInt(exponent);
+}
+
 function align(left: ParsedDecimal, right: ParsedDecimal): { a: bigint; b: bigint; scale: number } {
   const scale = Math.max(left.scale, right.scale);
-  const a = left.digits * 10n ** BigInt(scale - left.scale);
-  const b = right.digits * 10n ** BigInt(scale - right.scale);
+  const a = left.digits * pow10(scale - left.scale);
+  const b = right.digits * pow10(scale - right.scale);
   return {
     a: left.negative ? -a : a,
     b: right.negative ? -b : b,
@@ -47,7 +54,7 @@ function align(left: ParsedDecimal, right: ParsedDecimal): { a: bigint; b: bigin
 }
 
 function stringify(signed: bigint, scale: number): string {
-  const negative = signed < 0n;
+  const negative = signed < ZERO;
   const absolute = negative ? -signed : signed;
   if (scale === 0) {
     return `${negative ? "-" : ""}${absolute.toString()}`;
@@ -59,15 +66,15 @@ function stringify(signed: bigint, scale: number): string {
 
 /** Menjumlahkan nominal tanpa menyentuh floating point. */
 export function sumMoney(values: readonly string[]): string {
-  let total = 0n;
+  let total = ZERO;
   let scale = 0;
   for (const value of values) {
     const parsed = parseDecimal(value);
     if (parsed.scale > scale) {
-      total *= 10n ** BigInt(parsed.scale - scale);
+      total *= pow10(parsed.scale - scale);
       scale = parsed.scale;
     }
-    const aligned = parsed.digits * 10n ** BigInt(scale - parsed.scale);
+    const aligned = parsed.digits * pow10(scale - parsed.scale);
     total += parsed.negative ? -aligned : aligned;
   }
   return stringify(total, scale);
@@ -110,7 +117,7 @@ function groupThousands(digits: string): string {
  */
 export function formatRupiah(value: string, options: { withDecimals?: boolean } = {}): string {
   const parsed = options.withDecimals ? parseDecimal(value) : parseDecimal(roundMoney(value, "1"));
-  const divisor = 10n ** BigInt(parsed.scale);
+  const divisor = pow10(parsed.scale);
   const whole = parsed.digits / divisor;
   const remainder = parsed.digits % divisor;
   const magnitude = groupThousands(whole.toString());
@@ -118,7 +125,7 @@ export function formatRupiah(value: string, options: { withDecimals?: boolean } 
   if (options.withDecimals && parsed.scale > 0) {
     body += `,${remainder.toString().padStart(parsed.scale, "0")}`;
   }
-  const sign = parsed.negative && parsed.digits !== 0n ? "-" : "";
+  const sign = parsed.negative && parsed.digits !== ZERO ? "-" : "";
   return `${sign}Rp${body}`;
 }
 
@@ -126,18 +133,18 @@ export function formatRupiah(value: string, options: { withDecimals?: boolean } 
 export function roundMoney(value: string, step = "100"): string {
   const parsed = parseDecimal(value);
   const stepParsed = parseDecimal(step);
-  if (stepParsed.digits <= 0n) {
+  if (stepParsed.digits <= ZERO) {
     throw new MoneyError("Langkah pembulatan harus lebih besar dari nol");
   }
   if (stepParsed.scale !== 0) {
     throw new MoneyError("Langkah pembulatan harus bilangan bulat");
   }
   const signed = parsed.negative ? -parsed.digits : parsed.digits;
-  const divisor = stepParsed.digits * 10n ** BigInt(parsed.scale);
+  const divisor = stepParsed.digits * pow10(parsed.scale);
   const remainder = signed % divisor;
   const truncated = signed - remainder;
-  const distance = remainder < 0n ? -remainder : remainder;
-  const bump = remainder < 0n ? -divisor : divisor;
-  const rounded = distance * 2n >= divisor ? truncated + bump : truncated;
+  const distance = remainder < ZERO ? -remainder : remainder;
+  const bump = remainder < ZERO ? -divisor : divisor;
+  const rounded = distance * TWO >= divisor ? truncated + bump : truncated;
   return stringify(rounded, parsed.scale);
 }

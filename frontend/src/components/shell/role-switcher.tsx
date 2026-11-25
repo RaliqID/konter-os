@@ -1,6 +1,7 @@
 "use client";
 
 import { ShieldCheck } from "lucide-react";
+import { useId } from "react";
 
 import { ROLES, useRole } from "./role-provider";
 
@@ -13,14 +14,15 @@ const ROLE_LABELS: Record<string, string> = {
 
 export function RoleSwitcher() {
   const { role, source, setRole } = useRole();
+  const selectId = useId();
 
   return (
     <div className="flex flex-col gap-1">
-      <label htmlFor="peran-aktif" className="text-2xs font-medium uppercase tracking-[0.04em] text-muted">
+      <label htmlFor={selectId} className="text-2xs font-medium uppercase tracking-[0.04em] text-muted">
         Peran aktif
       </label>
       <select
-        id="peran-aktif"
+        id={selectId}
         className="field-input"
         value={role}
         onChange={(event) => {

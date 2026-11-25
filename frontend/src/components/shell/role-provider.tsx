@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useMemo, useSyncExternalStore, type ReactNode } from "react";
 
 import { ROLES, isRole, type Role } from "@/lib/navigation";
 import { clearSessionCache } from "@/lib/session-cache";
@@ -17,8 +17,10 @@ interface RoleContextValue {
 }
 
 const RoleContext = createContext<RoleContextValue | null>(null);
+const listeners = new Set<() => void>();
 
 function readRoleCookie(): Role | null {
+  if (typeof document === "undefined") return null;
   const entry = document.cookie
     .split(";")
     .map((part) => part.trim())
@@ -28,28 +30,37 @@ function readRoleCookie(): Role | null {
   return isRole(value) ? value : null;
 }
 
+function subscribeRole(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+function getServerRoleSnapshot(): Role | null {
+  return null;
+}
+
+function notifyRoleListeners(): void {
+  for (const listener of listeners) {
+    listener();
+  }
+}
+
 /**
  * Peran di klien hanya mengatur visibilitas navigasi. Otorisasi tetap di server
  * (DECISION_LOG D-009). Sampai endpoint sesi tersedia, peran dibaca dari cookie
- * dan dapat diubah lewat pemilih peran sementara di area akun.
+ * via `useSyncExternalStore` agar bebas hydration mismatch.
  */
 export function RoleProvider({ children }: { children: ReactNode }) {
-  const [role, setRoleState] = useState<Role>(DEFAULT_ROLE);
-  const [source, setSource] = useState<RoleSource>("default");
-
-  useEffect(() => {
-    const stored = readRoleCookie();
-    if (stored !== null) {
-      setRoleState(stored);
-      setSource("cookie");
-    }
-  }, []);
+  const storedRole = useSyncExternalStore(subscribeRole, readRoleCookie, getServerRoleSnapshot);
+  const role: Role = storedRole ?? DEFAULT_ROLE;
+  const source: RoleSource = storedRole !== null ? "cookie" : "default";
 
   const setRole = useCallback((next: Role) => {
     clearSessionCache();
     document.cookie = `${ROLE_COOKIE}=${encodeURIComponent(next)}; path=/; max-age=31536000; samesite=lax`;
-    setRoleState(next);
-    setSource("cookie");
+    notifyRoleListeners();
   }, []);
 
   const value = useMemo<RoleContextValue>(() => ({ role, source, setRole }), [role, source, setRole]);

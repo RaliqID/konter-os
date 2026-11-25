@@ -47,3 +47,6 @@ coverage/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Artefak tool browser automation (screenshot/log MCP, bukan sumber)
+.playwright-mcp/

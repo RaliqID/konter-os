@@ -13,11 +13,10 @@ import {
   isActiveRoute,
   navForRole,
   navGroupsForRole,
-  primaryNavForRole,
 } from "@/lib/navigation";
 
 import { LogoutButton } from "./logout-button";
-import { RoleProvider, useRole } from "./role-provider";
+import { useRole } from "./role-provider";
 import { RoleSwitcher } from "./role-switcher";
 
 const DASHBOARD_HREF = "/dashboard";
@@ -91,10 +90,11 @@ function MobileNav() {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
-  const primary = primaryNavForRole(role);
-  const rest = navForRole(role).slice(MOBILE_PRIMARY_LIMIT);
+  const visibleItems = navForRole(role);
+  // Sisakan 1 slot untuk tombol Menu/Akun agar total tab bottom nav maksimal MOBILE_PRIMARY_LIMIT (5)
+  // dan aksi Keluar (purge cache + IndexedDB) selalu terjangkau di layar mobile 375px untuk semua peran.
+  const primary = visibleItems.slice(0, Math.max(1, MOBILE_PRIMARY_LIMIT - 1));
   const settingsVisible = canAccess(SETTINGS_ITEM, role);
-  const hasOverflow = rest.length > 0 || settingsVisible;
 
   useEffect(() => {
     if (!open) return;
@@ -134,7 +134,7 @@ function MobileNav() {
               </button>
             </div>
             <nav aria-label="Navigasi lengkap" className="flex flex-col gap-1">
-              {navForRole(role).map((item) => (
+              {visibleItems.map((item) => (
                 <NavLink key={item.href} href={item.href} label={item.label} icon={item.icon} onNavigate={closeAndRestore} />
               ))}
               {settingsVisible ? (
@@ -174,21 +174,19 @@ function MobileNav() {
               </li>
             );
           })}
-          {hasOverflow ? (
-            <li className="min-w-0 flex-1">
-              <button
-                ref={triggerRef}
-                type="button"
-                onClick={() => setOpen(true)}
-                aria-expanded={open}
-                aria-haspopup="dialog"
-                className="flex min-h-14 w-full flex-col items-center justify-center gap-1 px-1 py-2 text-2xs text-secondary"
-              >
-                <PanelLeft aria-hidden="true" size={20} strokeWidth={1.75} />
-                <span>Menu</span>
-              </button>
-            </li>
-          ) : null}
+          <li className="min-w-0 flex-1">
+            <button
+              ref={triggerRef}
+              type="button"
+              onClick={() => setOpen(true)}
+              aria-expanded={open}
+              aria-haspopup="dialog"
+              className="flex min-h-14 w-full flex-col items-center justify-center gap-1 px-1 py-2 text-2xs text-secondary"
+            >
+              <PanelLeft aria-hidden="true" size={20} strokeWidth={1.75} />
+              <span>Menu</span>
+            </button>
+          </li>
         </ul>
       </nav>
     </>
@@ -202,9 +200,9 @@ function TopBar() {
 
   return (
     <header className="sticky top-0 z-30 flex min-h-14 items-center gap-3 border-b border-line-subtle bg-surface-1 px-4 lg:px-6">
-      <Link href={DASHBOARD_HREF} className="flex items-center gap-2 lg:hidden">
-        <ShieldCheck aria-hidden="true" size={20} strokeWidth={1.75} className="text-brand" />
-        <span className="font-condensed text-base font-semibold text-primary">{title}</span>
+      <Link href={DASHBOARD_HREF} className="flex min-w-0 items-center gap-2 lg:hidden">
+        <ShieldCheck aria-hidden="true" size={20} strokeWidth={1.75} className="shrink-0 text-brand" />
+        <span className="truncate font-condensed text-base font-semibold text-primary">{title}</span>
       </Link>
       <p className="hidden text-sm text-muted lg:block">Kasir, stok, dan kas dalam satu tempat</p>
     </header>
@@ -213,7 +211,7 @@ function TopBar() {
 
 export function AppShell({ children }: { children: ReactNode }) {
   return (
-    <RoleProvider>
+    <>
       <a href="#konten" className="skip-link">
         Lompat ke konten
       </a>
@@ -227,6 +225,6 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       </div>
       <MobileNav />
-    </RoleProvider>
+    </>
   );
 }
