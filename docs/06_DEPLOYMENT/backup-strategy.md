@@ -191,7 +191,7 @@ Untuk uji rutin dump-dan-restore otomatis pada host Windows/staging, jalankan sk
 powershell -ExecutionPolicy Bypass -File scripts\restore-drill.ps1
 ```
 
-Skrip `scripts/restore-drill.ps1` (antrean Gate 2 item B-11, diverifikasi keberadaannya oleh `scripts/verify.ps1` baris 116) bertugas mengambil dump dari PostgreSQL, memulihkannya ke database sementara bernama unik, menjalankan query verifikasi jumlah baris, membersihkan DB sementara, dan mencetak durasi RTO nyata dalam detik.
+Skrip `scripts/restore-drill.ps1` (tersedia dan terverifikasi keberadaannya oleh `scripts/verify.ps1` baris 116) bertugas mengambil dump dari PostgreSQL, memulihkannya ke database sementara bernama unik, menjalankan query verifikasi jumlah baris, membersihkan DB sementara, dan mencetak durasi RTO nyata dalam detik.
 
 ### 5.2 Checklist bernomor restore drill penuh bulanan (offsite + PITR)
 
@@ -280,6 +280,6 @@ Saat dokumen ini disusun pada Gate 2, komponen yang sudah siap dan yang masih da
 |---|---|---|
 | PostgreSQL 18 dengan `synchronous_commit=on`, `wal_level=replica`, `--data-checksums` | Sudah aktif di `infrastructure/docker-compose.yml` | D-012, D-017 |
 | 5 variabel backup offsite (`BACKUP_S3_*`, `BACKUP_AGE_RECIPIENT`) | Sudah terdaftar di `infrastructure/.env.example` | `scripts/verify.ps1` langkah 4 |
-| Skrip `scripts/restore-drill.ps1` | Antrean Gate 2 (item B-11) | `HANDOFF.md` §3, `scripts/verify.ps1` baris 116 |
+| Skrip `scripts/restore-drill.ps1` | Tersedia (diuji berkala) | `HANDOFF.md` §3, `scripts/verify.ps1` baris 116 |
 | Override produksi `infrastructure/docker-compose.prod.yml` (WAL archiving + pgBackRest) | Dibuat sebelum provisi VPS produksi | §4 dokumen ini |
 | Bucket S3-compatible offsite + Object Lock + pasangan kunci `age` | Dibuat oleh owner/operator saat provisi produksi | §3 dokumen ini |

@@ -30,6 +30,8 @@ final class TenantIsolationTest extends TestCase
         'api/v1/transactions/{transaction}' => ['params' => ['transaction'], 'method' => 'GET'],
         'api/v1/customers/{customer}' => ['params' => ['customer'], 'method' => 'GET'],
         'api/v1/receivables/{receivable}' => ['params' => ['receivable'], 'method' => 'GET'],
+        'api/v1/receivables/{receivable}/pay' => ['params' => ['receivable'], 'method' => 'POST'],
+        'api/v1/receivables/{receivable}/write-off' => ['params' => ['receivable'], 'method' => 'POST'],
         'api/v1/sales/{sale}' => ['params' => ['sale'], 'method' => 'GET'],
         'api/v1/sales/{sale}/void' => ['params' => ['sale'], 'method' => 'POST'],
         'api/v1/shifts/{shift}/close' => ['params' => ['shift'], 'method' => 'POST'],

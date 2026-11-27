@@ -168,6 +168,8 @@ jobs:
       DB_DATABASE: konter_ci
       DB_USERNAME: konter_migrator
       DB_PASSWORD: ci-migrator-ephemeral
+      DB_APP_USERNAME: konter_app
+      DB_APP_PASSWORD: ci-app-ephemeral
       REDIS_HOST: 127.0.0.1
       REDIS_PORT: "6379"
       CACHE_STORE: redis

@@ -1,0 +1,47 @@
+@media print {
+  @page {
+    margin: 0;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  .skip-link,
+  aside,
+  header,
+  nav,
+  .pos-no-print {
+    display: none !important;
+  }
+
+  main#konten {
+    margin: 0 !important;
+    padding: 0 !important;
+    max-width: none !important;
+    width: 100% !important;
+  }
+
+  .pos-receipt-print-area {
+    display: block !important;
+    margin: 0 auto !important;
+    border: none !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  .pos-receipt-print-area[data-paper-width="58mm"] {
+    width: 58mm !important;
+    max-width: 58mm !important;
+    padding: 2.5mm !important;
+  }
+
+  .pos-receipt-print-area[data-paper-width="80mm"] {
+    width: 80mm !important;
+    max-width: 80mm !important;
+    padding: 3.5mm !important;
+  }
+}

@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\V1\HealthController;
+use App\Modules\Customers\Http\Controllers\ReceivableController;
 use App\Modules\Identity\Http\Controllers\AuthController;
 use App\Modules\Sales\Http\Controllers\SaleController;
 use App\Modules\Sales\Http\Controllers\ShiftController;
@@ -42,9 +43,19 @@ Route::prefix('v1')->group(function (): void {
         Route::get('/sales/{sale}', [SaleController::class, 'show'])
             ->name('api.v1.sales.show');
 
+        Route::post('/sales/{sale}/void', [SaleController::class, 'void'])
+            ->middleware('throttle:60,1')
+            ->name('api.v1.sales.void');
+
         // Shift kasir (G3-3). Tanpa shift terbuka, penjualan ditolak.
         Route::get('/shifts/current', [ShiftController::class, 'current'])->name('api.v1.shifts.current');
         Route::post('/shifts', [ShiftController::class, 'open'])->name('api.v1.shifts.open');
         Route::post('/shifts/{shift}/close', [ShiftController::class, 'close'])->name('api.v1.shifts.close');
+
+        // Piutang pelanggan (G3-4). Pelunasan & write-off berjejak jurnal double-entry + audit.
+        Route::get('/receivables', [ReceivableController::class, 'index'])->name('api.v1.receivables.index');
+        Route::get('/receivables/{receivable}', [ReceivableController::class, 'show'])->name('api.v1.receivables.show');
+        Route::post('/receivables/{receivable}/pay', [ReceivableController::class, 'pay'])->name('api.v1.receivables.pay');
+        Route::post('/receivables/{receivable}/write-off', [ReceivableController::class, 'writeOff'])->name('api.v1.receivables.write-off');
     });
 });

@@ -3,17 +3,25 @@
 namespace App\Modules\Sales\Http\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Modules\Sales\Exceptions\SaleForbiddenException;
+use App\Modules\Sales\Exceptions\SaleNotFoundException;
 use App\Modules\Sales\Exceptions\SaleRejectedException;
 use App\Modules\Sales\Http\Requests\CreateSaleRequest;
+use App\Modules\Sales\Http\Requests\VoidSaleRequest;
 use App\Modules\Sales\Services\SalesService;
+use App\Modules\Sales\Services\VoidRefundService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 final class SaleController extends Controller
 {
-    public function __construct(private readonly SalesService $salesService) {}
+    public function __construct(
+        private readonly SalesService $salesService,
+        private readonly VoidRefundService $voidRefundService,
+    ) {}
 
     public function store(CreateSaleRequest $request): JsonResponse
     {
@@ -45,6 +53,10 @@ final class SaleController extends Controller
 
     public function show(Request $request, string $sale): JsonResponse
     {
+        if (! Str::isUuid($sale)) {
+            return response()->json(['message' => 'Transaksi tidak ditemukan.'], 404);
+        }
+
         $tenantId = (string) $request->attributes->get('tenant_id');
 
         $row = DB::connection(DB::getDefaultConnection())
@@ -89,6 +101,9 @@ final class SaleController extends Controller
                 'business_date' => $row->business_date,
                 'lifecycle' => $row->lifecycle,
                 'payment_status' => $row->payment_status,
+                'reversal_status' => $row->reversal_status,
+                'reverses_transaction_id' => $row->reverses_transaction_id,
+                'void_reason' => $row->void_reason,
                 'subtotal' => $row->subtotal,
                 'discount_total' => $row->discount_total,
                 'rounding_adjustment' => $row->rounding_adjustment,
@@ -97,5 +112,38 @@ final class SaleController extends Controller
                 'payments' => $payments,
             ],
         ]);
+    }
+
+    public function void(VoidSaleRequest $request, string $sale): JsonResponse
+    {
+        $tenantId = (string) $request->attributes->get('tenant_id');
+        $actorUserId = (string) $request->user()?->getAuthIdentifier();
+        $idempotencyKey = $request->header('Idempotency-Key');
+
+        if (is_string($idempotencyKey) && $idempotencyKey !== '' && (mb_strlen($idempotencyKey) < 8 || mb_strlen($idempotencyKey) > 190)) {
+            throw ValidationException::withMessages([
+                'idempotency_key' => ['Header Idempotency-Key harus 8-190 karakter bila disertakan.'],
+            ]);
+        }
+
+        try {
+            $result = $this->voidRefundService->reverseSale(
+                saleId: $sale,
+                payload: $request->validated(),
+                tenantId: $tenantId,
+                actorUserId: $actorUserId,
+                idempotencyKey: is_string($idempotencyKey) && $idempotencyKey !== '' ? $idempotencyKey : null,
+            );
+        } catch (SaleNotFoundException $exception) {
+            return response()->json(['message' => $exception->getMessage()], 404);
+        } catch (SaleForbiddenException $exception) {
+            return response()->json(['message' => $exception->getMessage()], 403);
+        } catch (SaleRejectedException $exception) {
+            throw ValidationException::withMessages([
+                $exception->field => [$exception->getMessage()],
+            ]);
+        }
+
+        return response()->json(['data' => $result]);
     }
 }

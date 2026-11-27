@@ -298,14 +298,18 @@ final class ShiftService
             ->where('p.tenant_id', $tenantId)
             ->where('t.shift_id', $shiftId)
             ->where('p.method', 'cash')
-            ->where('t.reversal_status', 'none')
+            ->whereNull('t.reverses_transaction_id')
             ->sum('p.amount');
 
-        $refundsOut = (string) $db->table('transactions as t')
-            ->where('t.tenant_id', $tenantId)
-            ->where('t.shift_id', $shiftId)
-            ->where('t.reversal_status', 'reversed')
-            ->sum('t.total');
+        $refundsOut = (string) $db->table('transactions as rev')
+            ->join('transactions as orig', 'orig.id', '=', 'rev.reverses_transaction_id')
+            ->join('payments as p', 'p.transaction_id', '=', 'orig.id')
+            ->where('rev.tenant_id', $tenantId)
+            ->where('rev.shift_id', $shiftId)
+            ->where('p.tenant_id', $tenantId)
+            ->where('p.method', 'cash')
+            ->whereNotNull('rev.reverses_transaction_id')
+            ->sum('p.amount');
 
         return Money::add(
             Money::sub(Money::toScale($openingFloat, Money::SCALE_MONEY), Money::toScale($refundsOut, Money::SCALE_MONEY)),
