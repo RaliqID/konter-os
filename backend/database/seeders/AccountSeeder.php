@@ -68,6 +68,7 @@ class AccountSeeder extends Seeder
             ['code' => '3100', 'name' => 'Modal Owner', 'type' => 'equity', 'is_cash' => false],
             ['code' => '3200', 'name' => 'Prive / Draw Owner', 'type' => 'equity', 'is_cash' => false],
             ['code' => '3300', 'name' => 'Laba Ditahan', 'type' => 'equity', 'is_cash' => false],
+            ['code' => '3900', 'name' => 'Selisih Saldo Awal', 'type' => 'equity', 'is_cash' => false],
             ['code' => '4100', 'name' => 'Penjualan Barang', 'type' => 'revenue', 'is_cash' => false],
             ['code' => '4200', 'name' => 'Penjualan Digital (pulsa/data)', 'type' => 'revenue', 'is_cash' => false],
             ['code' => '4300', 'name' => 'Penjualan Jasa', 'type' => 'revenue', 'is_cash' => false],

@@ -1,4 +1,4 @@
-# TODO — KONTER OS: Status Proyek & Task Board · update terakhir: 2026-12-01T07:49+07:00 oleh orchestrator
+# TODO — KONTER OS: Status Proyek & Task Board · update terakhir: 2026-12-01T08:05+07:00 oleh orchestrator
 
 ## Goal
 Implementasi bertahap sistem operasional konter HP (Gate 3 — Vertical Slice: POS, inventory, piutang, shift, keuangan double-entry, struk) di `C:\Users\raso8\projects\konter-os` dengan integritas multi-tenant, zero float, append-only ledger, dan uji mekanis lolos exit 0.
@@ -16,22 +16,21 @@ Implementasi bertahap sistem operasional konter HP (Gate 3 — Vertical Slice: P
 | G3-5 | Void/refund berbasis reversal + window 15m & threshold D-019 | @backend-engineer | ✅ Done | Commit `6c2d570`, `VoidRefundFlowTest` passed |
 | G3-7 | POS UI: cart, bayar tunai/sebagian, struk, keyboard-first | @frontend-engineer | ✅ Done | Commit `6c2d570`, Next.js build PASS (13/13 routes) |
 | G3-11 | Perluas rumus expected_cash shift dengan refund/pengeluaran kas | @backend-engineer | ✅ Done | Commit `6c2d570`, `ShiftService.php:177` |
-| G3-6 | Produk digital: master harga tier, pending state, callback, settlement | @backend-engineer | ✅ Done | `DigitalProductFlowTest` 9/9 passed + `MultiBranchJournalSequenceTest` passed (82/82 Pest, Pint & PHPStan 0 err) |
-| G3-8 | Import Excel/CSV produk + saldo awal + UI katalog | @backend-engineer + @frontend-engineer | 🔄 Running | Frontend (`task-701`) running; Backend dispatch queued |
-| G3-9 | PWA service worker: aset statis saja + purge saat logout | @qa-verifier | ⏳ Queued | `sw.js` & `purge.ts` siap, perlu live Playwright browser test |
-| G3-12 | Uji paralel sejati: dua kasir menjual stok terakhir (race-condition) | @backend-engineer | 🔄 Running | Dispatch `ConcurrentStockRaceTest` |
+| G3-6 | Produk digital: master harga tier, pending state, callback, settlement | @backend-engineer | ✅ Done | Commit `99dea90`, `DigitalProductFlowTest` 9/9 + `MultiBranchJournalSequenceTest` |
+| G3-8 | Import Excel/CSV produk + saldo awal + UI katalog | @backend-engineer + @frontend-engineer | ✅ Done | `CatalogImportAndOpeningBalanceTest` 7/7 passed + Next.js lint/tsc/build PASS (13/13) + `uislop` 15 + `aislop` 94 |
+| G3-12 | Uji paralel sejati: dua kasir menjual stok terakhir (race-condition) | @backend-engineer | ✅ Done | `ConcurrentStockRaceTest` passed (2 proses PHP serentak, 1 sukses, 1 ditolak, stok=0.000) |
+| G3-9 | PWA service worker: aset statis saja + purge saat logout + live browser QA | @qa-verifier | 🔄 Running | Verifikasi Playwright live (375/768/1440px, CacheStorage non-API, logout purge, 0 console error) |
 | Q-1 | Verifikasi DJP & JDIH: tarif PPN + UU PDP | @doc-writer | ⏳ Queued | Masih `[PERLU RISET]` |
 | Q-2 | Pilot 14 hari di 1 konter nyata (dogfood Rp0) | Owner / QA | ⏳ Queued | Gate penutup |
 
 ## Blokir & Catatan Operasional
 - **Docker Desktop & PostgreSQL 18**: `konter-postgres` (port 5433) dan `konter-redis` (port 6390) aktif dan healthy.
-- **Perbaikan Arsitektural Selesai**: `DocumentNumberService::nextSequence` kini menggunakan canonical branch per tenant sehingga multi-cabang tidak bertabrakan pada `journal_entries_tenant_id_entry_no_key`.
 - **Kondisi Kode Terkini**:
   - `Pint`: PASS (0 issue).
   - `PHPStan (Larastan)`: Level 6, PASS (0 error).
-  - `Pest`: 82/82 tests PASS (490 assertions).
-  - `Frontend`: 13 rute Next.js terpasang, `tsc --noEmit` PASS, `next build` PASS.
-- **Pekerjaan Aktif**: Implementasi G3-8 (Import Produk + Saldo Awal Backend & Frontend) dan G3-12 (Concurrent Stock Race Test).
+  - `Pest`: 90/90 tests PASS (565 assertions).
+  - `Frontend`: 13 rute Next.js terpasang, `tsc --noEmit` PASS, `eslint` PASS, `next build` PASS.
+- **Pekerjaan Aktif**: Menjalankan live browser verification (Playwright) untuk **G3-9** (PWA CacheStorage, logout purge, UI `/pos` & `/products` di 375/768/1440px) lalu `scripts/verify.ps1`.
 
 ## Ringkasan
-Gate 1: ✅ Done · Gate 2: ✅ Done · Gate 3: 9/12 fitur selesai · Lane aktif: G3-8, G3-12
+Gate 1: ✅ Done · Gate 2: ✅ Done · Gate 3: 11/12 fitur selesai · Lane aktif: G3-9 (Playwright + PWA QA)

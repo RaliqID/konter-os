@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\V1\HealthController;
+use App\Modules\Catalog\Http\Controllers\ProductCatalogController;
 use App\Modules\Customers\Http\Controllers\ReceivableController;
 use App\Modules\Digital\Http\Controllers\DigitalController;
 use App\Modules\Identity\Http\Controllers\AuthController;
@@ -68,5 +69,15 @@ Route::prefix('v1')->group(function (): void {
             ->name('api.v1.digital.callback');
         Route::post('/digital/transactions/{digitalTransaction}/settle', [DigitalController::class, 'manualSettle'])
             ->name('api.v1.digital.settle');
+
+        // Katalog Produk, Import CSV/XLSX & Saldo Awal (G3-8).
+        Route::get('/products', [ProductCatalogController::class, 'index'])->name('api.v1.products.index');
+        Route::get('/products/import/template', [ProductCatalogController::class, 'template'])->name('api.v1.products.import.template');
+        Route::post('/products/import', [ProductCatalogController::class, 'import'])
+            ->middleware('throttle:30,1')
+            ->name('api.v1.products.import');
+        Route::post('/products/opening-balance', [ProductCatalogController::class, 'openingBalance'])
+            ->middleware('throttle:30,1')
+            ->name('api.v1.products.opening-balance');
     });
 });
