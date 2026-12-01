@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useCallback, useState } from "react";
-import { ApiError, apiErrorMessage, apiPost } from "@/lib/api";
+import { ApiError, apiErrorMessage, apiPost, ensureCsrfCookie } from "@/lib/api";
 
 interface SessionUser {
   id: string;
@@ -44,6 +44,7 @@ export function LoginForm() {
       setFieldErrors({});
 
       try {
+        await ensureCsrfCookie();
         await apiPost<LoginResponse>("/api/v1/auth/login", { email, password });
         router.replace("/dashboard");
       } catch (cause) {

@@ -3,7 +3,7 @@
 import { ApiError, apiRequest } from "./api";
 import { purgeClientCaches, type PurgeReport } from "./purge";
 
-export const LOGOUT_ENDPOINT = "/api/auth/logout";
+export const LOGOUT_ENDPOINT = "/api/v1/auth/logout";
 
 export interface LogoutResult {
   serverRevoked: boolean;

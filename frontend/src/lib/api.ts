@@ -6,6 +6,65 @@
  */
 
 export const API_PREFIX = "/api/";
+const SANCTUM_CSRF_ENDPOINT = "/sanctum/csrf-cookie";
+const XSRF_COOKIE_NAME = "XSRF-TOKEN";
+
+let pendingCsrfRequest: Promise<void> | null = null;
+
+export function readXsrfToken(): string | null {
+  if (typeof document === "undefined" || document.cookie.length === 0) {
+    return null;
+  }
+
+  const prefix = `${XSRF_COOKIE_NAME}=`;
+  const cookies = document.cookie.split(";");
+  for (const part of cookies) {
+    const trimmed = part.trim();
+    if (!trimmed.startsWith(prefix)) continue;
+    const rawValue = trimmed.slice(prefix.length);
+    if (rawValue.length === 0) return null;
+    try {
+      return decodeURIComponent(rawValue);
+    } catch {
+      return rawValue;
+    }
+  }
+
+  return null;
+}
+
+export async function ensureCsrfCookie(): Promise<void> {
+  if (typeof document === "undefined") return;
+  if (readXsrfToken() !== null) return;
+  if (pendingCsrfRequest !== null) {
+    return pendingCsrfRequest;
+  }
+
+  pendingCsrfRequest = (async () => {
+    let response: Response;
+    try {
+      response = await fetch(SANCTUM_CSRF_ENDPOINT, {
+        method: "GET",
+        headers: { Accept: "application/json" },
+        credentials: "include",
+      });
+    } catch {
+      throw new ApiError(0, "NETWORK", "Tidak bisa menghubungi server. Periksa koneksi.");
+    }
+
+    if (!response.ok) {
+      throw new ApiError(
+        response.status,
+        codeForStatus(response.status),
+        STATUS_MESSAGES[response.status] ?? `Gagal mengambil token CSRF (status ${response.status}).`,
+      );
+    }
+  })().finally(() => {
+    pendingCsrfRequest = null;
+  });
+
+  return pendingCsrfRequest;
+}
 
 export type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
@@ -111,12 +170,21 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
   assertSameOriginPath(path);
 
   const { method = options.body === undefined ? "GET" : "POST", timeoutMs = 15000 } = options;
+
+  const headers: Record<string, string> = { Accept: "application/json", ...options.headers };
+  if (method !== "GET") {
+    await ensureCsrfCookie();
+    const xsrfToken = readXsrfToken();
+    if (xsrfToken !== null && headers["X-XSRF-TOKEN"] === undefined) {
+      headers["X-XSRF-TOKEN"] = xsrfToken;
+    }
+  }
+
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(new DOMException("timeout", "TimeoutError")), timeoutMs);
   const abortFromCaller = () => controller.abort(options.signal?.reason);
   options.signal?.addEventListener("abort", abortFromCaller, { once: true });
 
-  const headers: Record<string, string> = { Accept: "application/json", ...options.headers };
   let payload: string | undefined;
   if (options.body !== undefined) {
     headers["Content-Type"] = "application/json";

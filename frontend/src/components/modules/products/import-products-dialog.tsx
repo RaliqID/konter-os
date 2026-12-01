@@ -12,6 +12,7 @@ import {
 import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 
 import { Banner } from "@/components/states/banner";
+import { ensureCsrfCookie, readXsrfToken } from "@/lib/api";
 import { parseImportResponse } from "@/lib/products-parsers";
 import type { ImportMode, ImportResult } from "@/lib/products-types";
 
@@ -131,9 +132,17 @@ export function ImportProductsDialog({ open, onClose, onImported }: ImportProduc
     setResult(null);
 
     try {
+      await ensureCsrfCookie();
+      const xsrfToken = readXsrfToken();
+      const headers: Record<string, string> = { Accept: "application/json" };
+      if (xsrfToken !== null) {
+        headers["X-XSRF-TOKEN"] = xsrfToken;
+      }
+
       const response = await fetch(IMPORT_ENDPOINT, {
         method: "POST",
         body: formData,
+        headers,
         credentials: "include",
       });
 
