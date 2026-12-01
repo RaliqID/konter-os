@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\V1\HealthController;
 use App\Modules\Customers\Http\Controllers\ReceivableController;
+use App\Modules\Digital\Http\Controllers\DigitalController;
 use App\Modules\Identity\Http\Controllers\AuthController;
 use App\Modules\Sales\Http\Controllers\SaleController;
 use App\Modules\Sales\Http\Controllers\ShiftController;
@@ -57,5 +58,15 @@ Route::prefix('v1')->group(function (): void {
         Route::get('/receivables/{receivable}', [ReceivableController::class, 'show'])->name('api.v1.receivables.show');
         Route::post('/receivables/{receivable}/pay', [ReceivableController::class, 'pay'])->name('api.v1.receivables.pay');
         Route::post('/receivables/{receivable}/write-off', [ReceivableController::class, 'writeOff'])->name('api.v1.receivables.write-off');
+
+        // Produk Digital (G3-6). Master harga, pembelian pending, callback provider & manual settle.
+        Route::get('/digital/products', [DigitalController::class, 'products'])->name('api.v1.digital.products');
+        Route::post('/digital/purchase', [DigitalController::class, 'purchase'])
+            ->middleware('throttle:60,1')
+            ->name('api.v1.digital.purchase');
+        Route::post('/digital/transactions/{digitalTransaction}/callback', [DigitalController::class, 'callback'])
+            ->name('api.v1.digital.callback');
+        Route::post('/digital/transactions/{digitalTransaction}/settle', [DigitalController::class, 'manualSettle'])
+            ->name('api.v1.digital.settle');
     });
 });

@@ -47,6 +47,7 @@ final class ReceivableFlowTest extends TestCase
 
         $this->branchId = (string) $migrator->table('branches')
             ->where('tenant_id', $this->tenantId)
+            ->where('code', 'MAIN')
             ->value('id');
 
         if ($this->branchId === '') {

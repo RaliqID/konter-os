@@ -42,7 +42,10 @@ final class ShiftFlowTest extends TestCase
         $this->tenantId = (string) TenantSeeder::DEFAULT_TENANT_ID;
         $migrator = DB::connection('pgsql_migrator');
 
-        $this->branchId = (string) $migrator->table('branches')->where('tenant_id', $this->tenantId)->value('id');
+        $this->branchId = (string) $migrator->table('branches')
+            ->where('tenant_id', $this->tenantId)
+            ->where('code', 'MAIN')
+            ->value('id');
 
         if ($this->branchId === '') {
             $this->branchId = (string) Str::uuid7();

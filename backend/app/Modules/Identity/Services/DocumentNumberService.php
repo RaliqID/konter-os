@@ -67,19 +67,44 @@ final class DocumentNumberService
     public function nextSequence(string $tenantId, string $branchId, string $docType): int
     {
         $connection = DB::getDefaultConnection();
+        $counterBranchId = $docType === 'JE'
+            ? $this->resolveCanonicalBranchId($tenantId, $branchId)
+            : $branchId;
 
         for ($attempt = 1; $attempt <= self::RETRY_LIMIT; $attempt++) {
             try {
-                $row = DB::connection($connection)->selectOne(
-                    <<<'SQL'
-                        INSERT INTO document_counters (tenant_id, branch_id, doc_type, period, last_no)
-                        VALUES (?, ?, ?, '000000', 1)
-                        ON CONFLICT (tenant_id, branch_id, doc_type, period)
-                        DO UPDATE SET last_no = document_counters.last_no + 1
-                        RETURNING last_no
-                    SQL,
-                    [$tenantId, $branchId, $docType],
-                );
+                if ($docType === 'JE') {
+                    $row = DB::connection($connection)->selectOne(
+                        <<<'SQL'
+                            INSERT INTO document_counters (tenant_id, branch_id, doc_type, period, last_no)
+                            VALUES (
+                                ?,
+                                ?,
+                                ?,
+                                '000000',
+                                COALESCE((SELECT MAX(entry_no) FROM journal_entries WHERE tenant_id = ?), 0) + 1
+                            )
+                            ON CONFLICT (tenant_id, branch_id, doc_type, period)
+                            DO UPDATE SET last_no = GREATEST(
+                                document_counters.last_no,
+                                COALESCE((SELECT MAX(entry_no) FROM journal_entries WHERE tenant_id = ?), 0)
+                            ) + 1
+                            RETURNING last_no
+                        SQL,
+                        [$tenantId, $counterBranchId, $docType, $tenantId, $tenantId],
+                    );
+                } else {
+                    $row = DB::connection($connection)->selectOne(
+                        <<<'SQL'
+                            INSERT INTO document_counters (tenant_id, branch_id, doc_type, period, last_no)
+                            VALUES (?, ?, ?, '000000', 1)
+                            ON CONFLICT (tenant_id, branch_id, doc_type, period)
+                            DO UPDATE SET last_no = document_counters.last_no + 1
+                            RETURNING last_no
+                        SQL,
+                        [$tenantId, $counterBranchId, $docType],
+                    );
+                }
 
                 return (int) ($row->last_no ?? 0);
             } catch (UniqueConstraintViolationException|QueryException $exception) {
@@ -90,6 +115,24 @@ final class DocumentNumberService
         }
 
         throw new \RuntimeException('Gagal mengalokasikan nomor urut dokumen.');
+    }
+
+    private function resolveCanonicalBranchId(string $tenantId, string $fallbackBranchId): string
+    {
+        $row = DB::connection('pgsql_migrator')->selectOne(
+            <<<'SQL'
+                SELECT id
+                FROM branches
+                WHERE tenant_id = ?
+                ORDER BY CASE WHEN code = 'MAIN' THEN 0 ELSE 1 END, created_at ASC, id ASC
+                LIMIT 1
+            SQL,
+            [$tenantId],
+        );
+
+        $canonicalId = is_object($row) && isset($row->id) ? (string) $row->id : '';
+
+        return $canonicalId !== '' ? $canonicalId : $fallbackBranchId;
     }
 
     /**
