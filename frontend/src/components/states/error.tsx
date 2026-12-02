@@ -21,7 +21,7 @@ export function Error({ title, message, onRetry, retryLabel = "Coba lagi", offli
       </span>
       <p className="max-w-prose text-sm text-secondary">{message}</p>
       {offline ? (
-        <p className="text-sm text-muted">
+        <p className="text-sm text-muted-foreground">
           Aksi tulis dinonaktifkan selama koneksi putus. Setelah koneksi pulih, ulangi aksi secara manual.
         </p>
       ) : null}

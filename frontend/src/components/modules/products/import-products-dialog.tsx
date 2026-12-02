@@ -208,7 +208,7 @@ export function ImportProductsDialog({ open, onClose, onImported }: ImportProduc
           <div className="flex flex-col gap-3 rounded-md border border-line-subtle bg-surface-2 p-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0">
               <p className="text-sm font-medium text-primary">Template CSV UTF-8</p>
-              <p className="mt-0.5 text-xs text-muted">
+              <p className="mt-0.5 text-xs text-muted-foreground">
                 Gunakan kolom standar (SKU, barcode, nama, kategori, jenis, harga jual, harga modal) agar impor berjalan mulus.
               </p>
             </div>
@@ -248,7 +248,7 @@ export function ImportProductsDialog({ open, onClose, onImported }: ImportProduc
                 />
                 <span className="min-w-0">
                   <span className="block text-sm font-medium text-primary">Upsert Produk</span>
-                  <span className="mt-0.5 block text-xs text-muted">
+                  <span className="mt-0.5 block text-xs text-muted-foreground">
                     Tambah produk baru dan perbarui data produk yang SKU-nya sudah ada.
                   </span>
                 </span>
@@ -272,7 +272,7 @@ export function ImportProductsDialog({ open, onClose, onImported }: ImportProduc
                 />
                 <span className="min-w-0">
                   <span className="block text-sm font-medium text-primary">Update Harga Modal Saja</span>
-                  <span className="mt-0.5 block text-xs text-muted">
+                  <span className="mt-0.5 block text-xs text-muted-foreground">
                     Hanya memperbarui harga modal untuk SKU yang sudah terdaftar.
                   </span>
                 </span>
@@ -294,7 +294,7 @@ export function ImportProductsDialog({ open, onClose, onImported }: ImportProduc
               className="block w-full cursor-pointer rounded-sm border border-line-default bg-surface-1 p-2 text-sm text-secondary file:mr-3 file:min-h-9 file:cursor-pointer file:rounded-xs file:border-0 file:bg-surface-2 file:px-3 file:text-sm file:font-medium file:text-primary hover:file:bg-surface-3"
             />
             {selectedFile !== null ? (
-              <p className="text-xs text-muted">
+              <p className="text-xs text-muted-foreground">
                 Dipilih: <span className="font-medium text-primary">{selectedFile.name}</span> (
                 {formatFileSize(selectedFile.size)})
               </p>
@@ -318,30 +318,30 @@ export function ImportProductsDialog({ open, onClose, onImported }: ImportProduc
                   )}
                   <span>Ringkasan Import</span>
                 </div>
-                <span className="tabular text-xs text-muted">{result.summary.durationMs} ms</span>
+                <span className="tabular text-xs text-muted-foreground">{result.summary.durationMs} ms</span>
               </div>
 
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 <div className="rounded-sm border border-line-subtle bg-surface-1 p-3">
-                  <span className="block text-xs text-muted">Total Baris</span>
+                  <span className="block text-xs text-muted-foreground">Total Baris</span>
                   <span className="tabular mt-1 block text-lg font-semibold text-primary">
                     {result.summary.total}
                   </span>
                 </div>
                 <div className="rounded-sm border border-line-subtle bg-surface-1 p-3">
-                  <span className="block text-xs text-muted">Ditambahkan</span>
+                  <span className="block text-xs text-muted-foreground">Ditambahkan</span>
                   <span className="tabular mt-1 block text-lg font-semibold text-success-fg">
                     {result.summary.inserted}
                   </span>
                 </div>
                 <div className="rounded-sm border border-line-subtle bg-surface-1 p-3">
-                  <span className="block text-xs text-muted">Diperbarui</span>
+                  <span className="block text-xs text-muted-foreground">Diperbarui</span>
                   <span className="tabular mt-1 block text-lg font-semibold text-brand">
                     {result.summary.updated}
                   </span>
                 </div>
                 <div className="rounded-sm border border-line-subtle bg-surface-1 p-3">
-                  <span className="block text-xs text-muted">Gagal</span>
+                  <span className="block text-xs text-muted-foreground">Gagal</span>
                   <span
                     className={`tabular mt-1 block text-lg font-semibold ${
                       result.summary.failed > 0 ? "text-danger-fg" : "text-primary"
@@ -359,7 +359,7 @@ export function ImportProductsDialog({ open, onClose, onImported }: ImportProduc
                   </p>
                   <div className="max-h-56 overflow-x-auto overflow-y-auto rounded-sm border border-line-subtle bg-surface-1">
                     <table className="w-full border-collapse text-left text-xs">
-                      <thead className="border-b border-line-subtle bg-surface-2 text-muted">
+                      <thead className="border-b border-line-subtle bg-surface-2 text-muted-foreground">
                         <tr>
                           <th className="px-3 py-2 font-medium">Baris</th>
                           <th className="px-3 py-2 font-medium">SKU</th>

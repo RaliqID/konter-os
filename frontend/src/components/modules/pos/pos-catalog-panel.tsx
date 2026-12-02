@@ -65,7 +65,7 @@ export function PosCatalogPanel({
             <ScanBarcode aria-hidden="true" size={18} strokeWidth={1.75} className="text-brand" />
             <span>Scan barcode atau cari produk</span>
           </label>
-          <span className="hidden items-center gap-1 rounded-xs border border-line-subtle bg-surface-2 px-2 py-0.5 font-mono text-2xs text-muted sm:inline-flex">
+          <span className="hidden items-center gap-1 rounded-xs border border-line-subtle bg-surface-2 px-2 py-0.5 font-mono text-2xs text-muted-foreground sm:inline-flex">
             F2 atau /
           </span>
         </div>
@@ -75,7 +75,7 @@ export function PosCatalogPanel({
             aria-hidden="true"
             size={18}
             strokeWidth={1.75}
-            className="pointer-events-none absolute left-3 text-muted"
+            className="pointer-events-none absolute left-3 text-muted-foreground"
           />
           <input
             ref={searchInputRef}
@@ -98,13 +98,13 @@ export function PosCatalogPanel({
                 searchInputRef.current?.focus();
               }}
               aria-label="Bersihkan pencarian"
-              className="absolute right-1 flex size-9 items-center justify-center rounded-sm text-muted hover:bg-surface-2 hover:text-primary"
+              className="absolute right-1 flex size-9 items-center justify-center rounded-sm text-muted-foreground hover:bg-surface-2 hover:text-primary"
             >
               <X aria-hidden="true" size={16} strokeWidth={1.75} />
             </button>
           ) : null}
         </div>
-        <p id="pos-search-hint" className="mt-1.5 text-2xs text-muted">
+        <p id="pos-search-hint" className="mt-1.5 text-2xs text-muted-foreground">
           Tekan <span className="font-mono font-medium text-secondary">Enter</span> untuk menambah item teratas,{" "}
           <span className="font-mono font-medium text-secondary">↑/↓</span> untuk memilih hasil.
         </p>
@@ -207,7 +207,7 @@ export function PosCatalogPanel({
             <h2 id="pos-katalog-heading" className="text-sm font-semibold text-primary">
               Daftar Produk
             </h2>
-            <span className="tabular text-xs text-muted">{products.length} item</span>
+            <span className="tabular text-xs text-muted-foreground">{products.length} item</span>
           </div>
           <ul className="divide-y divide-line-subtle" role="listbox" aria-label="Hasil pencarian produk">
             {products.map((product, index) => {
@@ -232,7 +232,7 @@ export function PosCatalogPanel({
                   >
                     <div className="min-w-0 flex-1">
                       <p className="break-words text-sm font-medium text-primary">{product.name}</p>
-                      <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-2xs text-muted">
+                      <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-2xs text-muted-foreground">
                         <span className="font-mono">{product.sku}</span>
                         {product.barcode !== null ? (
                           <span className="font-mono">· {product.barcode}</span>

@@ -8,7 +8,13 @@
  */
 
 const STATIC_CACHE_NAME = "konter-os-static-v1";
-const PRECACHE_URLS = ["/manifest.json", "/icons/icon.svg", "/icons/icon-maskable.svg"];
+const PRECACHE_URLS = [
+  "/manifest.json",
+  "/icons/icon.svg",
+  "/icons/icon-192.png",
+  "/icons/icon-512.png",
+  "/icons/icon-maskable-512.png",
+];
 
 function isAllowedStaticAsset(url, request) {
   if (request.method !== "GET") return false;
@@ -26,6 +32,7 @@ function isAllowedStaticAsset(url, request) {
   if (url.pathname.startsWith("/_next/static/")) return true;
   if (url.pathname.startsWith("/icons/")) return true;
   if (url.pathname === "/manifest.json" || url.pathname === "/favicon.ico") return true;
+  if (url.pathname.startsWith("/icons/") && url.pathname.endsWith(".png")) return true;
   if (url.pathname.endsWith(".svg") && !url.pathname.includes("..")) return true;
 
   return false;

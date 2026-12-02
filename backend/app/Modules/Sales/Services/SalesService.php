@@ -7,6 +7,7 @@ use App\Modules\Governance\Services\AuditLogger;
 use App\Modules\Identity\Services\DocumentNumberService;
 use App\Modules\Sales\Exceptions\SaleRejectedException;
 use App\Support\Money;
+use App\Support\PaymentRouting;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -28,8 +29,6 @@ final class SalesService
     private const SCOPE = 'sale';
 
     /** Akun COA yang dipakai penjualan (database-design.md §C). */
-    private const ACCOUNT_CASH = '1101';
-
     private const ACCOUNT_RECEIVABLE = '1200';
 
     private const ACCOUNT_INVENTORY = '1300';
@@ -382,6 +381,14 @@ final class SalesService
             );
         }
 
+        $cashAccountCoaCode = $db->table('cash_accounts as ca')
+            ->join('accounts as a', function ($join): void {
+                $join->on('a.id', '=', 'ca.account_id')->on('a.tenant_id', '=', 'ca.tenant_id');
+            })
+            ->where('ca.tenant_id', $tenantId)
+            ->where('ca.id', $cashAccountId)
+            ->value('a.code');
+
         $transactionId = (string) Str::uuid7();
         $docNo = $this->documentNumbers->next($tenantId, $branchId, 'INV', $businessDate);
 
@@ -461,13 +468,18 @@ final class SalesService
             ]);
         }
 
+        // Register kas mengikuti metode: QRIS/e-wallet tidak masuk laci fisik.
+        $receiptCashAccountId = PaymentRouting::resolveCashAccountId(
+            $db, $tenantId, $branchId, $method, $cashAccountId,
+        );
+
         if (Money::compare($amountPaid, '0') > 0) {
             $db->table('payments')->insert([
                 'id' => (string) Str::uuid7(),
                 'tenant_id' => $tenantId,
                 'transaction_id' => $transactionId,
                 'method' => $method,
-                'cash_account_id' => $cashAccountId,
+                'cash_account_id' => $receiptCashAccountId,
                 'amount' => $amountPaid,
                 'paid_at' => now(),
                 'reference' => $payload['payment']['reference'] ?? null,
@@ -488,7 +500,13 @@ final class SalesService
         }
 
         $journalLines = [
-            ['code' => self::ACCOUNT_CASH, 'debit' => $amountPaid, 'memo' => 'kas diterima'],
+            [
+                'code' => $method === 'cash'
+                    ? ($cashAccountCoaCode ?? PaymentRouting::ACCOUNT_CASH)
+                    : PaymentRouting::coaCodeForMethod($method),
+                'debit' => $amountPaid,
+                'memo' => $method === 'cash' ? 'kas diterima' : 'penerimaan '.$method,
+            ],
         ];
 
         if (Money::compare($outstanding, '0') > 0) {

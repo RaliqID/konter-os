@@ -61,26 +61,21 @@ final class SalesFlowTest extends TestCase
             ]);
         }
 
-        $this->cashAccountId = (string) $migrator->table('cash_accounts')
-            ->where('tenant_id', $this->tenantId)
-            ->where('kind', 'till')
-            ->value('id');
+        // Laci sendiri per run: aturan DB "satu laci satu shift terbuka" membuat
+        // pemakaian laci bersama antar test menjadi sumber kegagalan palsu.
+        $this->cashAccountId = (string) Str::uuid7();
+        $accountId = (string) $migrator->table('accounts')
+            ->where('tenant_id', $this->tenantId)->where('code', '1101')->value('id');
 
-        if ($this->cashAccountId === '') {
-            $this->cashAccountId = (string) Str::uuid7();
-            $accountId = (string) $migrator->table('accounts')
-                ->where('tenant_id', $this->tenantId)->where('code', '1101')->value('id');
-
-            $migrator->table('cash_accounts')->insert([
-                'id' => $this->cashAccountId,
-                'tenant_id' => $this->tenantId,
-                'branch_id' => $this->branchId,
-                'account_id' => $accountId,
-                'name' => 'Kas Laci Uji',
-                'kind' => 'till',
-                'is_active' => true,
-            ]);
-        }
+        $migrator->table('cash_accounts')->insert([
+            'id' => $this->cashAccountId,
+            'tenant_id' => $this->tenantId,
+            'branch_id' => $this->branchId,
+            'account_id' => $accountId,
+            'name' => 'Kas Laci Sales '.$this->runTag,
+            'kind' => 'till',
+            'is_active' => true,
+        ]);
 
         $this->cashierId = (string) Str::uuid7();
         $migrator->table('users')->insert([
@@ -181,6 +176,57 @@ final class SalesFlowTest extends TestCase
         $auditCount = $migrator->table('audit_logs')
             ->where('resource_id', $saleId)->where('action', 'sale.create')->count();
         $this->assertSame(1, $auditCount);
+    }
+
+    public function test_qris_payment_lands_in_ewallet_account_not_till(): void
+    {
+        // Regresi: sebelumnya SEMUA metode pembayaran didebitkan ke Kas Laci (1101),
+        // sehingga saldo laci di buku lebih besar daripada uang fisik di laci dan
+        // rekonsiliasi shift jadi tidak bisa dipercaya.
+        $migrator = DB::connection('pgsql_migrator');
+        $ewalletAccountId = (string) $migrator->table('accounts')
+            ->where('tenant_id', $this->tenantId)->where('code', '1111')->value('id');
+
+        $ewalletCashAccountId = (string) Str::uuid7();
+        $migrator->table('cash_accounts')->insert([
+            'id' => $ewalletCashAccountId,
+            'tenant_id' => $this->tenantId,
+            'branch_id' => $this->branchId,
+            'account_id' => $ewalletAccountId,
+            'name' => 'QRIS Uji '.$this->runTag,
+            'kind' => 'ewallet',
+            'is_active' => true,
+        ]);
+
+        $response = $this->actingAs($this->cashier(), 'sanctum')->postJson('/api/v1/sales', [
+            'items' => [['product_id' => $this->productId, 'qty' => '1']],
+            'payment' => ['method' => 'qris', 'reference' => 'QRIS-UJI-1'],
+        ], ['Idempotency-Key' => 'key-qris-'.$this->runTag]);
+
+        $response->assertStatus(201);
+        $saleId = (string) $response->json('data.id');
+
+        // Register kas pembayaran harus menunjuk akun QRIS, bukan laci.
+        $paymentCashAccount = $migrator->table('payments as p')
+            ->join('cash_accounts as ca', 'ca.id', '=', 'p.cash_account_id')
+            ->join('accounts as a', 'a.id', '=', 'ca.account_id')
+            ->where('p.transaction_id', $saleId)
+            ->first(['ca.kind', 'a.code']);
+
+        $this->assertNotNull($paymentCashAccount);
+        $this->assertSame('ewallet', (string) $paymentCashAccount->kind);
+        $this->assertSame('1111', (string) $paymentCashAccount->code);
+
+        $entryId = (string) $migrator->table('journal_entries')->where('source_id', $saleId)->value('id');
+        $this->assertNotEmpty($entryId);
+
+        $debits = $migrator->table('journal_lines as l')
+            ->join('accounts as a', 'a.id', '=', 'l.account_id')
+            ->where('l.entry_id', $entryId)
+            ->pluck('l.debit', 'a.code');
+
+        $this->assertSame('15000.00', (string) ($debits['1111'] ?? '0.00'), 'Penerimaan QRIS harus masuk E-Wallet (1111).');
+        $this->assertSame('0.00', (string) ($debits['1101'] ?? '0.00'), 'Kas Laci (1101) tidak boleh terisi oleh pembayaran QRIS.');
     }
 
     public function test_sale_rejects_when_stock_is_insufficient_and_writes_nothing(): void

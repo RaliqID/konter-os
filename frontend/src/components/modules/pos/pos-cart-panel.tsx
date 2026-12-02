@@ -90,10 +90,10 @@ export function PosCartPanel({
             {selectedCustomer !== null ? (
               <UserCheck aria-hidden="true" size={18} strokeWidth={1.75} className="shrink-0 text-brand" />
             ) : (
-              <UserPlus aria-hidden="true" size={18} strokeWidth={1.75} className="shrink-0 text-muted" />
+              <UserPlus aria-hidden="true" size={18} strokeWidth={1.75} className="shrink-0 text-muted-foreground" />
             )}
             <div className="min-w-0">
-              <p className="text-2xs uppercase tracking-[0.04em] text-muted">Pelanggan</p>
+              <p className="text-2xs uppercase tracking-[0.04em] text-muted-foreground">Pelanggan</p>
               <p className="truncate text-sm font-medium text-primary">
                 {selectedCustomer !== null ? selectedCustomer.name : "Umum (tanpa pelanggan)"}
               </p>
@@ -106,7 +106,7 @@ export function PosCartPanel({
                 type="button"
                 onClick={onClearCustomer}
                 aria-label="Lepas pelanggan"
-                className="flex min-h-11 min-w-11 items-center justify-center rounded-sm border border-line-default bg-surface-1 text-muted hover:bg-surface-2 hover:text-primary"
+                className="flex min-h-11 min-w-11 items-center justify-center rounded-sm border border-line-default bg-surface-1 text-muted-foreground hover:bg-surface-2 hover:text-primary"
               >
                 <X aria-hidden="true" size={16} strokeWidth={1.75} />
               </button>
@@ -170,7 +170,7 @@ export function PosCartPanel({
 
             {quickProducts.length > 0 && canSell ? (
               <div className="mt-3">
-                <p className="mb-2 text-2xs font-medium uppercase tracking-[0.04em] text-muted">
+                <p className="mb-2 text-2xs font-medium uppercase tracking-[0.04em] text-muted-foreground">
                   Tambah cepat
                 </p>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -214,7 +214,7 @@ export function PosCartPanel({
                       <p className="break-words text-sm font-medium text-primary">
                         {item.product.name}
                       </p>
-                      <p className="tabular text-xs text-muted">
+                      <p className="tabular text-xs text-muted-foreground">
                         {formatRupiah(item.product.sellPrice)} / {item.product.unit}
                       </p>
                     </div>
@@ -345,7 +345,7 @@ export function PosCartPanel({
             ) : null}
             {compareMoney(totals.roundingAdjustment, "0") !== 0 ? (
               <div className="flex items-center justify-between gap-2 text-xs">
-                <dt className="text-muted">Estimasi pembulatan tunai (Rp100)</dt>
+                <dt className="text-muted-foreground">Estimasi pembulatan tunai (Rp100)</dt>
                 <dd className="tabular text-secondary">
                   {formatRupiah(totals.roundingAdjustment)}
                 </dd>

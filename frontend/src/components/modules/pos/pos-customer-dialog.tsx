@@ -105,7 +105,7 @@ export function PosCustomerDialog({
               aria-hidden="true"
               size={16}
               strokeWidth={1.75}
-              className="pointer-events-none absolute left-3 text-muted"
+              className="pointer-events-none absolute left-3 text-muted-foreground"
             />
             <input
               ref={inputRef}
@@ -198,7 +198,7 @@ export function PosCustomerDialog({
                           <p className="truncate text-sm font-medium text-primary">{customer.name}</p>
                         </div>
                         {customer.phone !== null ? (
-                          <p className="font-mono text-xs text-muted">{customer.phone}</p>
+                          <p className="font-mono text-xs text-muted-foreground">{customer.phone}</p>
                         ) : null}
                       </div>
 
@@ -207,7 +207,7 @@ export function PosCustomerDialog({
                           Piutang {formatRupiah(customer.openReceivableTotal)}
                         </span>
                       ) : (
-                        <span className="text-xs text-muted">Tanpa utang</span>
+                        <span className="text-xs text-muted-foreground">Tanpa utang</span>
                       )}
                     </button>
                   </li>

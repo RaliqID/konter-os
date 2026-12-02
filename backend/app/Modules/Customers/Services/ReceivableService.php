@@ -181,18 +181,13 @@ final class ReceivableService
                 );
             }
 
-            $cashAccount = $cashAccountId !== null && $cashAccountId !== ''
-                ? $db->table('cash_accounts')
-                    ->where('tenant_id', $tenantId)
-                    ->where('id', $cashAccountId)
-                    ->first()
-                : $db->table('cash_accounts')
-                    ->where('tenant_id', $tenantId)
-                    ->where('kind', 'till')
-                    ->first();
+            $cashAccount = $this->resolveCashAccount($db, $tenantId, $userId, $cashAccountId);
 
             if ($cashAccount === null) {
-                throw new ReceivableRejectedException('Kas tujuan belum tersedia (buat kas laci dulu).', 'cash_account_id');
+                throw new ReceivableRejectedException(
+                    'Kas tujuan belum tersedia atau ambigu. Buka shift kasir dulu, atau pilih kas secara eksplisit.',
+                    'cash_account_id',
+                );
             }
 
             $resolvedCashAccountId = (string) $cashAccount->id;
@@ -224,11 +219,14 @@ final class ReceivableService
 
             $paymentId = (string) Str::uuid7();
 
+            $shiftId = $this->resolveShiftForCashAccount($db, $tenantId, $userId, $resolvedCashAccountId);
+
             $db->table('receivable_payments')->insert([
                 'id' => $paymentId,
                 'tenant_id' => $tenantId,
                 'receivable_id' => $receivableId,
                 'cash_account_id' => $resolvedCashAccountId,
+                'cash_shift_id' => $shiftId,
                 'amount' => $paid,
                 'paid_at' => now(),
                 'journal_entry_id' => $journal['entry_id'],
@@ -473,6 +471,84 @@ final class ReceivableService
             'overdue_days' => $overdueDays,
             'bucket' => $bucket,
         ];
+    }
+
+    /**
+     * Kas tujuan pembayaran piutang.
+     *
+     * Urutan yang benar: kas eksplisit → kas laci dari shift terbuka milik pelaku →
+     * satu-satunya laci aktif. Laci TIDAK boleh ditebak kalau ada lebih dari satu,
+     * karena uang pelanggan akan tercatat di kas yang salah.
+     */
+    /**
+     * Shift yang menanggung uang ini: shift terbuka pelaku pada kas tersebut,
+     * atau satu-satunya shift terbuka pada kas itu. Kalau ambigu, tidak ditempelkan
+     * ke shift mana pun — lebih baik tidak dihitung daripada salah orang.
+     */
+    private function resolveShiftForCashAccount(
+        ConnectionInterface $db,
+        string $tenantId,
+        string $userId,
+        string $cashAccountId,
+    ): ?string {
+        $own = $db->table('cash_shifts')
+            ->where('tenant_id', $tenantId)
+            ->where('opened_by', $userId)
+            ->where('cash_account_id', $cashAccountId)
+            ->where('status', 'open')
+            ->orderByDesc('opened_at')
+            ->first();
+
+        if ($own !== null) {
+            return (string) $own->id;
+        }
+
+        $open = $db->table('cash_shifts')
+            ->where('tenant_id', $tenantId)
+            ->where('cash_account_id', $cashAccountId)
+            ->where('status', 'open')
+            ->limit(2)
+            ->get();
+
+        return $open->count() === 1 ? (string) $open->first()->id : null;
+    }
+
+    private function resolveCashAccount(
+        ConnectionInterface $db,
+        string $tenantId,
+        string $userId,
+        ?string $cashAccountId,
+    ): ?object {
+        if ($cashAccountId !== null && $cashAccountId !== '') {
+            return $db->table('cash_accounts')
+                ->where('tenant_id', $tenantId)
+                ->where('id', $cashAccountId)
+                ->where('is_active', true)
+                ->first();
+        }
+
+        $shift = $db->table('cash_shifts')
+            ->where('tenant_id', $tenantId)
+            ->where('opened_by', $userId)
+            ->where('status', 'open')
+            ->orderByDesc('opened_at')
+            ->first();
+
+        if ($shift !== null) {
+            return $db->table('cash_accounts')
+                ->where('tenant_id', $tenantId)
+                ->where('id', (string) $shift->cash_account_id)
+                ->first();
+        }
+
+        $tills = $db->table('cash_accounts')
+            ->where('tenant_id', $tenantId)
+            ->where('kind', 'till')
+            ->where('is_active', true)
+            ->limit(2)
+            ->get();
+
+        return $tills->count() === 1 ? $tills->first() : null;
     }
 
     private function resolveBranchId(

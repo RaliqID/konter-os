@@ -75,29 +75,24 @@ final class VoidRefundFlowTest extends TestCase
             ]);
         }
 
-        $this->cashAccountId = (string) $migrator->table('cash_accounts')
+        // Laci sendiri per test: DB kini menegakkan "satu laci satu shift terbuka"
+        // (uq_cash_shifts_one_open_per_cash_account), jadi memakai laci bersama
+        // antar test menghasilkan kegagalan palsu, bukan menguji perilaku aplikasi.
+        $this->cashAccountId = (string) Str::uuid7();
+        $tillAccountId = (string) $migrator->table('accounts')
             ->where('tenant_id', $this->tenantId)
-            ->where('kind', 'till')
+            ->where('code', '1101')
             ->value('id');
 
-        if ($this->cashAccountId === '') {
-            $this->cashAccountId = (string) Str::uuid7();
-            $accountId = (string) $migrator->table('accounts')
-                ->where('tenant_id', $this->tenantId)
-                ->where('code', '1101')
-                ->value('id');
-
-            $migrator->table('cash_accounts')->insert([
-                'id' => $this->cashAccountId,
-                'tenant_id' => $this->tenantId,
-                'branch_id' => $this->branchId,
-                'account_id' => $accountId,
-                'name' => 'Kas Laci Uji',
-                'kind' => 'till',
-                'is_active' => true,
-            ]);
-        }
-
+        $migrator->table('cash_accounts')->insert([
+            'id' => $this->cashAccountId,
+            'tenant_id' => $this->tenantId,
+            'branch_id' => $this->branchId,
+            'account_id' => $tillAccountId,
+            'name' => 'Kas Laci Uji '.Str::lower(Str::random(8)),
+            'kind' => 'till',
+            'is_active' => true,
+        ]);
         $this->cashierId = $this->makeUser('Kasir 1 Void', 'kasir1-void-'.$this->runTag.'@konter.local', ['kasir']);
         $this->otherCashierId = $this->makeUser('Kasir 2 Void', 'kasir2-void-'.$this->runTag.'@konter.local', ['kasir']);
         $this->managerId = $this->makeUser('Manager Void', 'manager-void-'.$this->runTag.'@konter.local', ['manager']);
@@ -451,11 +446,26 @@ final class VoidRefundFlowTest extends TestCase
         // 2. Jika transaksi dibuat oleh manager (lewat shift manager), kasir lain tidak bisa pakai manager tersebut sebagai approver.
         $managerShiftId = (string) Str::uuid7();
         $migrator = DB::connection('pgsql_migrator');
+
+        // Manager memakai laci terpisah: satu laci fisik tidak boleh punya dua shift
+        // terbuka (ditegakkan uq_cash_shifts_one_open_per_cash_account).
+        $managerTillId = (string) Str::uuid7();
+        $migrator->table('cash_accounts')->insert([
+            'id' => $managerTillId,
+            'tenant_id' => $this->tenantId,
+            'branch_id' => $this->branchId,
+            'account_id' => (string) $migrator->table('accounts')
+                ->where('tenant_id', $this->tenantId)->where('code', '1101')->value('id'),
+            'name' => 'Kas Laci Manager '.Str::lower(Str::random(8)),
+            'kind' => 'till',
+            'is_active' => true,
+        ]);
+
         $migrator->table('cash_shifts')->insert([
             'id' => $managerShiftId,
             'tenant_id' => $this->tenantId,
             'branch_id' => $this->branchId,
-            'cash_account_id' => $this->cashAccountId,
+            'cash_account_id' => $managerTillId,
             'opened_by' => $this->managerId,
             'opened_at' => now(),
             'opening_float' => '100000.00',

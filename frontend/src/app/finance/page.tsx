@@ -1,26 +1,15 @@
 import type { Metadata } from "next";
 
-import { ModuleScaffold } from "@/components/modules/module-scaffold";
+import { FinanceWorkspace } from "@/components/modules/finance/finance-workspace";
 
 export const metadata: Metadata = {
-  title: "Keuangan",
+  title: "Keuangan & Jurnal",
 };
 
+// Halaman ini membaca sesi di server, jadi memang tidak instan. Opt-out eksplisit
+// supaya Next.js 16 tidak melaporkan 'instant navigation' sebagai error palsu.
+export const instant = false;
+
 export default function FinancePage() {
-  return (
-    <ModuleScaffold
-      title="Keuangan"
-      description="Register kas dan bank, pembelian stok ke pemasok, biaya operasional, jurnal double-entry, dan tutup buku."
-      endpoint="/api/finance/accounts"
-      blockedAction="Pencatatan transaksi keuangan"
-      capabilities={[
-        "Register kas fisik, rekening bank, dan saldo deposit pulsa berbasis COA",
-        "Pembelian barang ke pemasok, utang dagang, dan pencatatan biaya operasional",
-        "Jurnal double-entry seimbang otomatis dengan koreksi berbasis baris reversal",
-        "Penutupan shift harian, tutup buku EOD, dan penguncian periode akuntansi",
-      ]}
-      emptyTitle="Belum ada akun keuangan dimuat"
-      emptyDescription="Daftar akun kas, bank, dan buku besar akan tampil setelah akun awal tenant selesai disiapkan."
-    />
-  );
+  return <FinanceWorkspace />;
 }

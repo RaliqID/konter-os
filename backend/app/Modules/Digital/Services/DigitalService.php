@@ -9,6 +9,7 @@ use App\Modules\Finance\Services\JournalPoster;
 use App\Modules\Governance\Services\AuditLogger;
 use App\Modules\Identity\Services\DocumentNumberService;
 use App\Support\Money;
+use App\Support\PaymentRouting;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
@@ -31,12 +32,6 @@ use RuntimeException;
 final class DigitalService
 {
     private const IDEMPOTENCY_SCOPE = 'digital_purchase';
-
-    private const ACCOUNT_CASH = '1101';
-
-    private const ACCOUNT_BANK = '1110';
-
-    private const ACCOUNT_EWALLET = '1111';
 
     private const ACCOUNT_RECEIVABLE = '1200';
 
@@ -791,11 +786,7 @@ final class DigitalService
 
     private function coaCodeForMethod(string $method): string
     {
-        return match ($method) {
-            'qris', 'ewallet' => self::ACCOUNT_EWALLET,
-            'transfer' => self::ACCOUNT_BANK,
-            default => self::ACCOUNT_CASH,
-        };
+        return PaymentRouting::coaCodeForMethod($method);
     }
 
     private function resolvePaymentCashAccountId(

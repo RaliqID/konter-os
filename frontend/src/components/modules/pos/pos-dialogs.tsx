@@ -162,7 +162,7 @@ export function ParkedCartsDialog({
                         <p className="text-sm font-semibold text-primary">
                           {parked.customer !== null ? parked.customer.name : "Pelanggan Umum"}
                         </p>
-                        <p className="text-xs text-muted">
+                        <p className="text-xs text-muted-foreground">
                           {totals.itemCount} item · Diparkir {formatDateTime(parked.parkedAt) ?? parked.parkedAt}
                         </p>
                       </div>
@@ -343,7 +343,7 @@ export function OpenShiftDialog({
               <label htmlFor={inputId} className="text-sm font-medium text-primary">
                 Modal awal laci (Rp)
               </label>
-              <span className="tabular font-mono text-xs text-muted">{formatRupiah(floatDigits)}</span>
+              <span className="tabular font-mono text-xs text-muted-foreground">{formatRupiah(floatDigits)}</span>
             </div>
             <input
               ref={inputRef}

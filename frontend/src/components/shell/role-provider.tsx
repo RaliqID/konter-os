@@ -1,69 +1,153 @@
 "use client";
 
-import { createContext, useCallback, useContext, useMemo, useSyncExternalStore, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
 
+import { apiGet } from "@/lib/api";
 import { ROLES, isRole, type Role } from "@/lib/navigation";
 import { clearSessionCache } from "@/lib/session-cache";
 
-const ROLE_COOKIE = "konter_role";
-const DEFAULT_ROLE: Role = "owner";
+const AUTH_ME_ENDPOINT = "/api/v1/auth/me";
+const FALLBACK_ROLE: Role = "kasir";
 
-export type RoleSource = "cookie" | "default";
+export type RoleSource = "session" | "default";
+export type AuthStatus = "loading" | "authenticated" | "unauthenticated";
+
+export interface AuthUser {
+  id: string;
+  name: string;
+  email: string;
+  tenant_id: string;
+  tenant_name: string;
+  roles: string[];
+}
+
+interface MeResponse {
+  data: AuthUser;
+}
 
 interface RoleContextValue {
   role: Role;
+  user: AuthUser | null;
+  tenantName: string | null;
+  authStatus: AuthStatus;
   source: RoleSource;
   setRole: (role: Role) => void;
+  refreshSession: () => Promise<void>;
+  clearSession: () => void;
 }
 
 const RoleContext = createContext<RoleContextValue | null>(null);
-const listeners = new Set<() => void>();
 
-function readRoleCookie(): Role | null {
-  if (typeof document === "undefined") return null;
-  const entry = document.cookie
-    .split(";")
-    .map((part) => part.trim())
-    .find((part) => part.startsWith(`${ROLE_COOKIE}=`));
-  if (entry === undefined) return null;
-  const value = decodeURIComponent(entry.slice(ROLE_COOKIE.length + 1));
-  return isRole(value) ? value : null;
-}
-
-function subscribeRole(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-}
-
-function getServerRoleSnapshot(): Role | null {
-  return null;
-}
-
-function notifyRoleListeners(): void {
-  for (const listener of listeners) {
-    listener();
+function resolvePrimaryRole(roles: readonly string[] | undefined): Role {
+  if (!Array.isArray(roles)) return FALLBACK_ROLE;
+  for (const candidate of roles) {
+    if (isRole(candidate)) {
+      return candidate;
+    }
   }
+  return FALLBACK_ROLE;
+}
+
+function isValidAuthUser(value: unknown): value is AuthUser {
+  if (typeof value !== "object" || value === null) return false;
+  const candidate = value as Partial<AuthUser>;
+  return (
+    typeof candidate.id === "string" &&
+    typeof candidate.name === "string" &&
+    typeof candidate.email === "string" &&
+    typeof candidate.tenant_id === "string" &&
+    typeof candidate.tenant_name === "string" &&
+    Array.isArray(candidate.roles)
+  );
 }
 
 /**
- * Peran di klien hanya mengatur visibilitas navigasi. Otorisasi tetap di server
- * (DECISION_LOG D-009). Sampai endpoint sesi tersedia, peran dibaca dari cookie
- * via `useSyncExternalStore` agar bebas hydration mismatch.
+ * Menyediakan state sesi terautentikasi dari `GET /api/v1/auth/me`.
+ * State awal selalu `loading` pada server dan klien untuk mencegah hydration mismatch.
  */
 export function RoleProvider({ children }: { children: ReactNode }) {
-  const storedRole = useSyncExternalStore(subscribeRole, readRoleCookie, getServerRoleSnapshot);
-  const role: Role = storedRole ?? DEFAULT_ROLE;
-  const source: RoleSource = storedRole !== null ? "cookie" : "default";
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [authStatus, setAuthStatus] = useState<AuthStatus>("loading");
 
-  const setRole = useCallback((next: Role) => {
-    clearSessionCache();
-    document.cookie = `${ROLE_COOKIE}=${encodeURIComponent(next)}; path=/; max-age=31536000; samesite=lax`;
-    notifyRoleListeners();
+  const refreshSession = useCallback(async () => {
+    try {
+      const response = await apiGet<MeResponse>(AUTH_ME_ENDPOINT);
+      if (isValidAuthUser(response?.data)) {
+        setUser(response.data);
+        setAuthStatus("authenticated");
+      } else {
+        setUser(null);
+        setAuthStatus("unauthenticated");
+      }
+    } catch {
+      setUser(null);
+      setAuthStatus("unauthenticated");
+    }
   }, []);
 
-  const value = useMemo<RoleContextValue>(() => ({ role, source, setRole }), [role, source, setRole]);
+  const clearSession = useCallback(() => {
+    clearSessionCache();
+    setUser(null);
+    setAuthStatus("unauthenticated");
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadInitialSession() {
+      try {
+        const response = await apiGet<MeResponse>(AUTH_ME_ENDPOINT);
+        if (!active) return;
+        if (isValidAuthUser(response?.data)) {
+          setUser(response.data);
+          setAuthStatus("authenticated");
+        } else {
+          setUser(null);
+          setAuthStatus("unauthenticated");
+        }
+      } catch {
+        if (!active) return;
+        setUser(null);
+        setAuthStatus("unauthenticated");
+      }
+    }
+
+    void loadInitialSession();
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const setRole = useCallback(() => {
+    // No-op aman: peran ditentukan oleh sesi server, tidak bisa diubah di klien.
+  }, []);
+
+  const role: Role = user !== null ? resolvePrimaryRole(user.roles) : FALLBACK_ROLE;
+  const source: RoleSource = user !== null ? "session" : "default";
+  const tenantName: string | null = user !== null ? user.tenant_name : null;
+
+  const value = useMemo<RoleContextValue>(
+    () => ({
+      role,
+      user,
+      tenantName,
+      authStatus,
+      source,
+      setRole,
+      refreshSession,
+      clearSession,
+    }),
+    [role, user, tenantName, authStatus, source, setRole, refreshSession, clearSession],
+  );
 
   return <RoleContext.Provider value={value}>{children}</RoleContext.Provider>;
 }

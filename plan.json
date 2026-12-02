@@ -53,7 +53,7 @@
     }
   },
   "environment_state": {
-    "verified_at": "2026-11-26",
+    "verified_at": "2026-12-02",
     "containers": {
       "konter-postgres": "postgres:18 / PG 18.7 / healthy / uuidv7() terbukti / 54 tabel / 45 FORCE RLS / 14 trigger",
       "konter-redis": "redis:7-alpine / healthy / appendonly yes / requirepass aktif / protected-mode yes"
@@ -64,8 +64,8 @@
     },
     "git": {
       "branch": "main",
-      "commits": 8,
-      "head": "f45ffa1",
+      "commits": 16,
+      "head": "03b33b0",
       "secrets_tracked": false
     },
     "verify_ps1": {
@@ -75,9 +75,26 @@
       "fail": 0
     },
     "pest": {
-      "tests": 57,
-      "passed": 57,
-      "assertions": 176
+      "tests": 102,
+      "passed": 102,
+      "assertions": 697
+    },
+    "qa_browser": {
+      "tool": "scripts/qa-e2e.mjs (Playwright headless)",
+      "result": "19/19 PASS",
+      "covers": [
+        "login form nyata",
+        "8 route utama merender",
+        "375px tanpa overflow",
+        "CacheStorage tanpa data API",
+        "logout purge + proteksi route",
+        "nol error console/pageerror"
+      ]
+    },
+    "demo": {
+      "seeder": "DemoDataSeeder (tenant terpisah, menolak produksi)",
+      "accounts_doc": "docs/04_DEVELOPMENT/DEMO-ACCOUNTS.md",
+      "verified": "4 akun login 200 lewat HTTP; saldo buku = fisik laci"
     }
   },
   "completed": [
@@ -205,111 +222,94 @@
       "id": "G3-10",
       "title": "Seeder akun owner tanpa tinker",
       "evidence": "OwnerAccountSeeder; password dari config/konter.php; tolak <12 char"
-    }
-  ],
-  "outstanding": [
+    },
     {
       "id": "G3-4",
-      "priority": "P0",
-      "title": "Piutang: pembayaran sebagian, aging, write-off owner-only",
-      "why": "Story P0 modul H; kerugian langsung bila lupa.",
-      "write_scope": [
-        "backend/app/Modules/Customers/"
-      ],
-      "depends_on": [
-        "G3-2"
-      ],
-      "acceptance": [
-        "Sale dengan pembayaran sebagian membuat receivables + payment_status=partial",
-        "Pembayaran piutang menambah kas, mengurangi piutang, tercatat jurnal",
-        "paid_amount > amount ditolak DB (CHECK)",
-        "Write-off butuh role owner + reason; tidak ada DELETE"
-      ]
+      "title": "Piutang: pelunasan bertahap, detail, aging, write-off owner-only",
+      "evidence": "ReceivableFlowTest 7 test; write-off posting jurnal 6100/1200"
     },
     {
       "id": "G3-5",
-      "priority": "P0",
-      "title": "Void/refund berbasis reversal + window & threshold D-019",
-      "why": "Celah fraud nomor satu; window 15 menit + Rp50k/Rp500k + batas keras 7 hari.",
-      "write_scope": [
-        "backend/app/Modules/Sales/"
-      ],
-      "depends_on": [
-        "G3-2"
-      ],
-      "acceptance": [
-        "confirmed -> voided ditolak; hanya reversal (baris baru + reverses_transaction_id)",
-        "Reversal mengembalikan stok via stock_movements baru (bukan update)",
-        "Di luar window 15 menit butuh approval; > Rp500.000 atau > 7 hari ditolak",
-        "Creator != approver ditegakkan + test"
-      ]
+      "title": "Void/reversal D-019 (window 15m, 50k/500k, batas 7 hari, SoD)",
+      "evidence": "VoidRefundFlowTest 9 test"
     },
     {
       "id": "G3-6",
-      "priority": "P1",
-      "title": "Produk digital: master harga per tier, saldo supplier, status pending",
-      "why": "Inti konter; margin 1-2% sehingga salah hitung = rugi.",
-      "write_scope": [
-        "backend/app/Modules/Digital/"
-      ],
-      "depends_on": [
-        "G3-2"
-      ],
-      "acceptance": [
-        "pending TIDAK masuk profit dan TIDAK dianggap gagal",
-        "Hanya callback terverifikasi / manual owner yang mengubah status",
-        "cost_price_snapshot & sell_price_snapshot disimpan"
-      ]
+      "title": "Produk digital pending/callback/settle",
+      "evidence": "DigitalProductFlowTest 9 test; pending != revenue"
     },
     {
       "id": "G3-7",
-      "priority": "P1",
-      "title": "POS UI: cart, pembayaran (tunai/sebagian), struk share/PDF, keyboard-first",
-      "write_scope": [
-        "frontend/src/app/pos/",
-        "frontend/src/components/"
-      ],
-      "depends_on": [
-        "G3-2"
-      ],
-      "acceptance": [
-        "1 barang + tunai pas = scan + <=3 keystroke (uji manual, catat)",
-        "4 state lengkap; tanpa overflow horizontal 375px",
-        "Kolom harga modal tidak pernah ada di DOM untuk kasir (verifikasi lewat snapshot DOM)"
-      ]
+      "title": "POS workspace UI + struk + shortcut",
+      "evidence": "frontend build 12 route; pos-math.test.ts"
     },
     {
       "id": "G3-8",
-      "priority": "P1",
-      "title": "Import Excel produk + saldo awal + verifikasi saldo",
-      "why": "Tanpa import, konter existing tidak bisa pindah.",
-      "write_scope": [
-        "backend/app/Modules/Catalog/",
-        "frontend/src/app/products/"
-      ],
-      "depends_on": [
-        "G3-1"
-      ],
-      "acceptance": [
-        "Format template terdokumentasi; validasi baris per baris dengan laporan error",
-        "Import produk idempoten (SKU sama => update, bukan duplikat)",
-        "Saldo awal posting jurnal pembuka yang balance"
-      ]
+      "title": "Import Excel/CSV + saldo awal",
+      "evidence": "CatalogImportAndOpeningBalanceTest"
     },
     {
-      "id": "G3-9",
-      "priority": "P1",
-      "title": "PWA service worker: cache aset statis saja + versioning + purge",
-      "write_scope": [
-        "frontend/"
-      ],
-      "depends_on": [],
-      "acceptance": [
-        "Tidak ada entry /api/* di CacheStorage (uji browser)",
-        "Logout menghapus semua cache + IndexedDB",
-        "Deploy baru tidak menyajikan aset usang (versi cache naik)"
-      ]
+      "id": "G3-11",
+      "title": "expected_cash dikurangi pengeluaran kas shift",
+      "evidence": "expenses.cash_shift_id + ShiftFlowTest::test_expense_from_till_reduces_expected_cash..."
     },
+    {
+      "id": "G3-12",
+      "title": "Uji stok konkuren paralel",
+      "evidence": "ConcurrentStockRaceTest (2 proses, tepat 1 sukses)"
+    },
+    {
+      "id": "G3-13",
+      "title": "Invariant satu laci satu shift terbuka",
+      "evidence": "uq_cash_shifts_one_open_per_cash_account + resolusi laci eksplisit"
+    },
+    {
+      "id": "G3-14",
+      "title": "Dashboard/finance/reports/settings/transactions/pelanggan/register",
+      "evidence": "100 test backend lulus; build 12 route; PII pelanggan terenkripsi"
+    },
+    {
+      "id": "FIX-1",
+      "title": "Token tema lengkap (kontras tombol/kartu/badge)",
+      "evidence": "globals.css alias token + screenshot QA; 22 file text-muted diperbaiki"
+    },
+    {
+      "id": "FIX-2",
+      "title": "PaymentRouting: uang masuk mengikuti metode pembayaran",
+      "evidence": "SalesFlowTest::test_qris_payment_lands_in_ewallet_account_not_till"
+    },
+    {
+      "id": "FIX-3",
+      "title": "Cicilan piutang tunai terikat shift (migrasi cash_shift_id)",
+      "evidence": "ShiftFlowTest::test_cash_receivable_payment_counts_toward_shift_expected_cash"
+    },
+    {
+      "id": "FIX-4",
+      "title": "JournalPoster::post atomik (aman untuk pemanggil non-transaksi)",
+      "evidence": "Seeder demo berjalan tanpa error trigger DEFERRED"
+    },
+    {
+      "id": "FIX-5",
+      "title": "Pembayaran non-tunai tidak masuk laci; satu laci satu shift terbuka",
+      "evidence": "koreksi QRIS demo + uq_cash_shifts_one_open_per_cash_account"
+    },
+    {
+      "id": "DEMO-1",
+      "title": "Data demo lengkap + akun siap pakai + dokumen akun",
+      "evidence": "DemoDataSeeder idempoten; akun demo 4/4 login 200"
+    },
+    {
+      "id": "QA-1",
+      "title": "Harness QA browser end-to-end",
+      "evidence": "scripts/qa-e2e.mjs - 19/19 PASS"
+    },
+    {
+      "id": "UI-1",
+      "title": "Halaman panjang diringkas (COA 8/27, jurnal 6 entri) + badge terbaca",
+      "evidence": "screenshot desktop-finance.png"
+    }
+  ],
+  "outstanding": [
     {
       "id": "Q-1",
       "priority": "P2",
@@ -329,26 +329,12 @@
       ]
     },
     {
-      "id": "G3-11",
-      "priority": "P0",
-      "title": "expected_cash shift belum dikurangi pengeluaran kas/petty cash",
-      "why": "Begitu modul beban mendarat, rumus expected_cash wajib diperluas atau tutup shift akan melaporkan selisih palsu",
+      "id": "G3-9b",
+      "priority": "P2",
+      "title": "Ikon PWA PNG 192/512 (SVG sudah ada, manifest belum memuat PNG)",
       "acceptance": [
-        "Pengeluaran kas per shift tercatat dan mengurangi expected_cash",
-        "Test: shift dengan 1 pengeluaran Rp50.000 => variance 0 saat counted = expected"
-      ],
-      "write_scope": [
-        "backend/app/Modules/Sales/Services/ShiftService.php",
-        "backend/app/Modules/Finance/"
-      ]
-    },
-    {
-      "id": "G3-12",
-      "priority": "P1",
-      "title": "Uji paralel sejati: dua kasir menjual stok terakhir",
-      "why": "Baru dibuktikan lewat lock query + test berurutan; race nyata butuh koneksi paralel",
-      "acceptance": [
-        "Dua proses/koneksi bersamaan, tepat 1 sukses, stok tidak negatif"
+        "PWA terpasang di Chrome/Edge",
+        "manifest memuat ikon 192 & 512 PNG + maskable"
       ]
     }
   ],

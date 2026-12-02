@@ -1,6 +1,6 @@
 "use client";
 
-import { ChartNoAxesColumn, Inbox, Package, Receipt } from "lucide-react";
+import { ArrowRight, ChartNoAxesColumn, Inbox, Package, Receipt, Users, Wallet } from "lucide-react";
 import Link from "next/link";
 
 import { apiErrorMessage, apiGet } from "@/lib/api";
@@ -16,7 +16,51 @@ import { MetricCard } from "@/components/modules/metric-card";
 import { MoneyText } from "@/components/modules/money-text";
 import { PageHeader } from "@/components/shell/page-header";
 
-export const DASHBOARD_ENDPOINT = "/api/dashboard/summary";
+export const DASHBOARD_ENDPOINT = "/api/v1/dashboard/summary";
+
+interface DailyWorkflowStep {
+  readonly step: string;
+  readonly title: string;
+  readonly description: string;
+  readonly href: string;
+  readonly cta: string;
+  readonly icon: typeof Package;
+}
+
+const DAILY_WORKFLOW_STEPS: readonly DailyWorkflowStep[] = [
+  {
+    step: "1",
+    title: "Cek Stok & Harga",
+    description: "Pastikan stok aksesoris, kartu perdana, dan saldo awal produk sudah sesuai.",
+    href: "/products",
+    cta: "Buka Produk",
+    icon: Package,
+  },
+  {
+    step: "2",
+    title: "Buka Kasir & Jual",
+    description: "Catat transaksi aksesoris, pulsa, paket data, dan servis ringan harian.",
+    href: "/pos",
+    cta: "Buka Kasir",
+    icon: Receipt,
+  },
+  {
+    step: "3",
+    title: "Pantau Pelanggan & Piutang",
+    description: "Kelola data pelanggan serta tagih atau catat pelunasan piutang jatuh tempo.",
+    href: "/customers",
+    cta: "Buka Pelanggan",
+    icon: Users,
+  },
+  {
+    step: "4",
+    title: "Tutup Kas & Keuangan",
+    description: "Periksa kas masuk/keluar dan lakukan rekonsiliasi saldo akhir hari.",
+    href: "/finance",
+    cta: "Buka Keuangan",
+    icon: Wallet,
+  },
+];
 
 interface DashboardSummary {
   businessDate: string | null;
@@ -29,7 +73,8 @@ interface DashboardSummary {
 }
 
 function parseSummary(value: unknown): DashboardSummary {
-  const record: JsonRecord = asRecord(value) ?? {};
+  const root = asRecord(value);
+  const record: JsonRecord = asRecord(root?.data) ?? asRecord(value) ?? {};
   return {
     businessDate: readString(record, "business_date"),
     revenue: readDecimal(record, "revenue"),
@@ -103,7 +148,7 @@ export function DashboardView() {
                 <h2 id="kpi-hari-ini" className="mb-3 text-xl font-semibold text-primary">
                   Hari ini
                   {formatBusinessDate(summary.businessDate) !== null ? (
-                    <span className="ml-2 text-sm font-normal text-muted">{formatBusinessDate(summary.businessDate)}</span>
+                    <span className="ml-2 text-sm font-normal text-muted-foreground">{formatBusinessDate(summary.businessDate)}</span>
                   ) : null}
                 </h2>
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -132,12 +177,45 @@ export function DashboardView() {
                 </div>
               </section>
 
+              <section aria-labelledby="alur-kerja-harian">
+                <h2 id="alur-kerja-harian" className="mb-3 text-xl font-semibold text-primary">
+                  Alur Kerja Harian Konter
+                </h2>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                  {DAILY_WORKFLOW_STEPS.map((item) => {
+                    const StepIcon = item.icon;
+                    return (
+                      <Link
+                        key={item.step}
+                        href={item.href}
+                        className="card group flex flex-col justify-between gap-3 p-4 transition-colors hover:border-brand hover:bg-surface-2/60"
+                      >
+                        <div className="flex flex-col gap-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="inline-flex size-8 items-center justify-center rounded-sm bg-surface-selected text-sm font-semibold text-brand tabular">
+                              {item.step}
+                            </span>
+                            <StepIcon aria-hidden="true" size={18} strokeWidth={1.75} className="text-secondary group-hover:text-brand" />
+                          </div>
+                          <h3 className="text-base font-semibold text-primary">{item.title}</h3>
+                          <p className="text-sm text-muted-foreground">{item.description}</p>
+                        </div>
+                        <span className="inline-flex items-center gap-1.5 text-sm font-medium text-brand">
+                          {item.cta}
+                          <ArrowRight aria-hidden="true" size={15} strokeWidth={1.75} />
+                        </span>
+                      </Link>
+                    );
+                  })}
+                </div>
+              </section>
+
               <section aria-labelledby="grafik-penjualan">
                 <h2 id="grafik-penjualan" className="mb-3 text-xl font-semibold text-primary">
                   Grafik penjualan
                 </h2>
                 <div className="card p-4">
-                  <p className="text-sm text-muted">
+                  <p className="text-sm text-muted-foreground">
                     Grafik menunggu endpoint deret waktu. Angka KPI di atas berasal dari {DASHBOARD_ENDPOINT}.
                   </p>
                 </div>

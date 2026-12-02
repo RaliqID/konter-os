@@ -107,3 +107,39 @@ Tanggal seed: 2026-11-25.
 - **Aturan pencegah**: invariant dijalankan sebagai harness otomatis (INV-1..INV-10) di CI **sebelum** fitur keuangan ditambahkan; jurnal tidak balance gagal di COMMIT sebagai deferred constraint trigger.
 - **Cara verifikasi**: harness invariant hijau di CI; build gagal bila ada satu `journal_entry` dengan `SUM(debit) != SUM(credit)`.
 - **Rujukan**: `DECISION_LOG.md` D-005 · `docs/07_REVIEW/00-RINGKASAN-KRITIK.md` §6 langkah 8 · `docs/07_REVIEW/02-architecture-critique.md` §10.
+
+### L-11 | Penerimaan uang salah akun | Terbukti dari review + query
+
+| Aspek | Isi |
+|---|---|
+| **Gejala** | Saldo Kas Laci di buku lebih besar daripada uang fisik; tutup shift melaporkan selisih yang tidak bisa dijelaskan |
+| **Akar masalah** | Penjualan selalu mendebit akun kas laci ('1101') apa pun metode bayarnya, sehingga QRIS/transfer ikut masuk laci |
+| **Aturan pencegah** | Pemetaan metode ke akun WAJIB lewat satu sumber (App\Support\PaymentRouting). Tunai ke register kas laci; QRIS/e-wallet ke '1111'; transfer ke '1110'. Metode baru wajib menambah pemetaan + test |
+| **Cara verifikasi** | Test: penjualan QRIS mendebit '1111' dan '1101' = 0. Query: saldo '1101' sama dengan uang fisik laci |
+
+### L-12 | Jurnal DEFERRED + pemanggil tanpa transaksi | Terbukti dari error runtime
+
+| Aspek | Isi |
+|---|---|
+| **Gejala** | Error Postgres: journal entry must have at least 2 lines (found 0), padahal baris jurnal jelas ditulis |
+| **Akar masalah** | Constraint trigger keseimbangan bersifat DEFERRED (dinilai saat COMMIT). Pemanggil tanpa transaksi membuat setiap statement autocommit, sehingga trigger menilai header sebelum barisnya masuk |
+| **Aturan pencegah** | Operasi yang menyentuh ledger WAJIB membungkus dirinya dalam transaksi (JournalPoster::post melakukannya), bukan mengandalkan pemanggil |
+| **Cara verifikasi** | Panggil post dari skrip/CLI/seeder tanpa transaksi luar, harus sukses |
+
+### L-13 | Token UI yang tidak terdefinisi | Terbukti dari screenshot
+
+| Aspek | Isi |
+|---|---|
+| **Gejala** | Tombol tampil blok hitam tanpa teks; kartu kehilangan garis; badge tampil kotak kosong |
+| **Akar masalah** | Komponen memakai utility (text-primary-foreground, bg-card, border-border, text-muted-foreground) yang tidak ada di blok @theme, sehingga CSS-nya kosong dan warna jatuh ke nilai warisan |
+| **Aturan pencegah** | Sebelum memakai token baru, pastikan token ada di @theme; 'muted' hanya untuk LATAR, teks abu-abu memakai 'muted-foreground' |
+| **Cara verifikasi** | Pemetaan otomatis token dipakai vs token terdefinisi harus kosong; screenshot QA menunjukkan tombol terbaca |
+
+### L-14 | Rekonsiliasi berbasis penanda itu rapuh | Terbukti dari data demo
+
+| Aspek | Isi |
+|---|---|
+| **Gejala** | Satu jurnal koreksi ter-posting berulang; angka demo menyimpang |
+| **Akar masalah** | Skrip sekali-jalan memakai penanda deskripsi; ketika patch guard gagal diterapkan, penanda tidak dicek dan koreksi berulang |
+| **Aturan pencegah** | Untuk menyeimbangkan angka, pakai rekonsiliasi KONVERGEN: hitung selisih terhadap target, posting hanya selisihnya. Berhenti sendiri saat sudah sesuai, tidak butuh penanda |
+| **Cara verifikasi** | Jalankan seeder dua kali: jumlah jurnal tidak bertambah dan saldo tetap pada target |

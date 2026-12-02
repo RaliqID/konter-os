@@ -28,7 +28,49 @@ final class JournalPoster
      * @param  list<array{code: string, debit?: string, credit?: string, memo?: string}>  $lines
      * @return array{entry_id: string, entry_no: int, lines: list<array{account_id: string, debit: string, credit: string}>}
      */
+    /**
+     * Posting jurnal — SELALU satu transaksi.
+     *
+     * Kenapa dibungkus di sini: constraint trigger keseimbangan bersifat DEFERRED,
+     * jadi ia baru dievaluasi saat COMMIT. Kalau pemanggil tidak berada dalam
+     * transaksi (mis. seeder atau skrip CLI), setiap statement autocommit sendiri
+     * dan trigger akan menilai header jurnal sebelum barisnya sempat masuk —
+     * hasilnya error "must have at least 2 lines". Membungkus di sini membuat
+     * pemanggil mana pun aman, dan tetap memakai savepoint saat sudah ada
+     * transaksi luar.
+     *
+     * @param  list<array{code: string, debit?: string, credit?: string, memo?: string}>  $lines
+     * @return array{entry_id: string, entry_no: int, lines: list<array{account_id: string, debit: string, credit: string}>}
+     */
     public function post(
+        string $tenantId,
+        string $branchId,
+        string $entryDate,
+        string $sourceType,
+        ?string $sourceId,
+        string $description,
+        string $postedBy,
+        array $lines,
+    ): array {
+        return DB::connection(DB::getDefaultConnection())->transaction(
+            fn (): array => $this->postAtomic(
+                tenantId: $tenantId,
+                branchId: $branchId,
+                entryDate: $entryDate,
+                sourceType: $sourceType,
+                sourceId: $sourceId,
+                description: $description,
+                postedBy: $postedBy,
+                lines: $lines,
+            ),
+        );
+    }
+
+    /**
+     * @param  list<array{code: string, debit?: string, credit?: string, memo?: string}>  $lines
+     * @return array{entry_id: string, entry_no: int, lines: list<array{account_id: string, debit: string, credit: string}>}
+     */
+    private function postAtomic(
         string $tenantId,
         string $branchId,
         string $entryDate,

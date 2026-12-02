@@ -30,7 +30,7 @@ export function Empty({ variant, title, description, action, secondaryAction, ic
         <Icon aria-hidden="true" size={20} strokeWidth={1.75} />
       </span>
       <h3 className="text-lg font-medium text-primary">{title}</h3>
-      <p className="max-w-prose text-sm text-muted">{description}</p>
+      <p className="max-w-prose text-sm text-muted-foreground">{description}</p>
       {action !== undefined || secondaryAction !== undefined ? (
         <div className="flex flex-wrap items-center gap-3 pt-1">
           {action}

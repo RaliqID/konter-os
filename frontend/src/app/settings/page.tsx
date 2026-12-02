@@ -1,26 +1,15 @@
 import type { Metadata } from "next";
 
-import { ModuleScaffold } from "@/components/modules/module-scaffold";
+import { SettingsWorkspace } from "@/components/modules/settings/settings-workspace";
 
 export const metadata: Metadata = {
-  title: "Pengaturan",
+  title: "Pengaturan Konter",
 };
 
+// Halaman ini membaca sesi di server, jadi memang tidak instan. Opt-out eksplisit
+// supaya Next.js 16 tidak melaporkan 'instant navigation' sebagai error palsu.
+export const instant = false;
+
 export default function SettingsPage() {
-  return (
-    <ModuleScaffold
-      title="Pengaturan"
-      description="Profil konter, jam cut-off tanggal bisnis, pembulatan tunai, status pajak, dan manajemen peran pengguna."
-      endpoint="/api/settings"
-      blockedAction="Penyimpanan perubahan pengaturan"
-      capabilities={[
-        "Identitas konter dan format struk 58/80mm untuk cetak atau bagikan PDF",
-        "Pengaturan jam cut-off tanggal bisnis dan langkah pembulatan kembalian tunai",
-        "Manajemen pengguna, penetapan peran, dan aturan persetujuan berjenjang",
-        "Konfigurasi status pajak tenant dan kebijakan retensi data pelanggan",
-      ]}
-      emptyTitle="Pengaturan konter belum dimuat"
-      emptyDescription="Konfigurasi tenant akan tampil setelah profil konter tersedia dari server."
-    />
-  );
+  return <SettingsWorkspace />;
 }

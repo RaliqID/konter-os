@@ -23,6 +23,93 @@ final class SaleController extends Controller
         private readonly VoidRefundService $voidRefundService,
     ) {}
 
+    public function index(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'q' => ['nullable', 'string', 'max:100'],
+            'lifecycle' => ['nullable', 'string', 'in:draft,confirmed,completed,voided'],
+            'fulfillment' => ['nullable', 'string', 'in:fisik,digital,jasa'],
+        ]);
+
+        $tenantId = (string) $request->attributes->get('tenant_id');
+        $search = isset($validated['q']) ? trim((string) $validated['q']) : '';
+        $lifecycle = isset($validated['lifecycle']) ? trim((string) $validated['lifecycle']) : '';
+        $fulfillment = isset($validated['fulfillment']) ? trim((string) $validated['fulfillment']) : '';
+
+        $query = DB::connection(DB::getDefaultConnection())
+            ->table('transactions as t')
+            ->leftJoin('customers as c', static function ($join) use ($tenantId): void {
+                $join->on('c.id', '=', 't.customer_id')
+                    ->where('c.tenant_id', '=', $tenantId);
+            })
+            ->leftJoin('users as u', 'u.id', '=', 't.cashier_id')
+            ->select([
+                't.id',
+                't.doc_no',
+                't.business_date',
+                't.lifecycle',
+                't.payment_status',
+                't.fulfillment',
+                't.reversal_status',
+                't.subtotal',
+                't.discount_total',
+                't.total',
+                't.created_at',
+                'c.id as customer_id',
+                'c.name as customer_name',
+                'u.id as cashier_id',
+                'u.name as cashier_name',
+            ])
+            ->where('t.tenant_id', $tenantId);
+
+        if ($search !== '') {
+            $escaped = addcslashes($search, '%_\\');
+            $query->where(static function ($sub) use ($escaped): void {
+                $sub->where('t.doc_no', 'ilike', '%'.$escaped.'%')
+                    ->orWhere('c.name', 'ilike', '%'.$escaped.'%');
+            });
+        }
+
+        if ($lifecycle !== '') {
+            $query->where('t.lifecycle', $lifecycle);
+        }
+
+        if ($fulfillment !== '') {
+            $query->where('t.fulfillment', $fulfillment);
+        }
+
+        $rows = $query
+            ->orderByDesc('t.created_at')
+            ->limit(100)
+            ->get();
+
+        $data = [];
+        foreach ($rows as $row) {
+            $data[] = [
+                'id' => (string) $row->id,
+                'doc_no' => (string) $row->doc_no,
+                'business_date' => (string) $row->business_date,
+                'lifecycle' => (string) $row->lifecycle,
+                'payment_status' => (string) $row->payment_status,
+                'fulfillment' => (string) $row->fulfillment,
+                'reversal_status' => (string) $row->reversal_status,
+                'subtotal' => (string) $row->subtotal,
+                'discount_total' => (string) $row->discount_total,
+                'total' => (string) $row->total,
+                'created_at' => (string) $row->created_at,
+                'customer_id' => $row->customer_id !== null ? (string) $row->customer_id : null,
+                'customer_name' => $row->customer_name !== null ? (string) $row->customer_name : null,
+                'cashier_id' => $row->cashier_id !== null ? (string) $row->cashier_id : null,
+                'cashier_name' => $row->cashier_name !== null ? (string) $row->cashier_name : null,
+            ];
+        }
+
+        return response()->json([
+            'data' => $data,
+            'meta' => ['count' => count($data)],
+        ]);
+    }
+
     public function store(CreateSaleRequest $request): JsonResponse
     {
         $tenantId = (string) $request->attributes->get('tenant_id');

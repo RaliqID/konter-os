@@ -1,58 +1,70 @@
 # KONTER OS
 
-Sistem manajemen konter HP: POS, stok, ledger keuangan, dan laporan untuk konter kecil.
+Sistem operasional konter HP berbasis SaaS multi-tenant: Landing Page, Registrasi Toko Otomatis, Kasir POS, Stok & Import CSV/XLSX, Produk Digital, Piutang, Pembukuan Double-Entry, dan Laporan Harian.
 
-## Apa ini
+## Fitur Utama
 
-KONTER OS adalah aplikasi yang menjaga stok akurat, membuat kas bisa dipertanggungjawabkan, menghitung keuntungan dengan benar, dan memastikan transaksi tidak hilang. Ruang lingkup awal: POS, katalog & stok, keuangan (double-entry), pelanggan, laporan, plus pengaturan. Rujukan tujuan: `DECISION_LOG.md` D-001 dan D-014 (navigasi 7 item + 1 utility).
+- **Alur SaaS Utuh**: Landing page (`/`), daftar toko & akun owner baru (`/register` dengan provisioning tenant, cabang utama, register kas, dan 27 akun COA otomatis), masuk SPA cookie Sanctum (`/login`), dan workspace terproteksi sesi.
+- **Kasir POS (`/pos`)**: Scan barcode/SKU cepat, dukungan pembayaran tunai & piutang sebagian, tahan keranjang (parkir), cetak struk thermal 58mm/80mm, serta manajemen buka/tutup shift dengan rekonsiliasi kas.
+- **Katalog, Stok, & Saldo Awal (`/products`)**: Import massal `.csv`/`.xlsx` dengan validasi baris per baris, mode pembaruan harga modal khusus owner, serta posting Saldo Awal kas/piutang/stok dengan jurnal penyeimbang ke `3900 Selisih Saldo Awal`.
+- **Transaksi & Produk Digital (`/transactions`)**: Riwayat penjualan, void/reversal berjenjang berbasis baris balik baru (append-only), serta transaksi produk digital (pulsa/paket data) berstatus `pending` yang aman sebelum settlement.
+- **Pelanggan & Piutang (`/customers`)**: Direktori pelanggan dengan enkripsi nomor HP (`phone_enc` + masking PII berbasis peran), pemantauan aging piutang, pelunasan bertahap, dan write-off khusus owner.
+- **Keuangan Double-Entry & Laporan (`/finance`, `/reports`)**: Register kas & saldo COA real-time, pencatatan pengeluaran operasional, buku jurnal double-entry seimbang (`SUM(debit) = SUM(credit)`), dan laporan harian per tanggal bisnis.
+- **Pengaturan Toko & Tim (`/settings`)**: Manajemen profil konter, jam cut-off tanggal bisnis, dan penambahan akun staf/kasir/manager oleh owner.
 
-## Siapa penggunanya
+## Arsitektur & Integritas Teknis
 
-- **Owner konter** — pemilik yang memegang kendali kas, harga modal, dan laporan.
-- **Kasir** — pegawai yang melayani penjualan pada satu perangkat, bergantian lewat PIN.
-- **Manager** — pengguna dengan kewenangan approval (pada pilot 1 konter, role ini dapat dipegang owner).
-- **Staff** — pengguna operasional tanpa kewenangan keuangan.
+- **Backend**: Laravel + PHP 8.3 (Modular Monolith: `Identity`, `Catalog`, `Sales`, `Customers`, `Digital`, `Finance`, `Governance`).
+- **Frontend**: Next.js 16 (App Router, Turbopack) + React 19 + TypeScript + Tailwind CSS 4.
+- **Database**: PostgreSQL 18 dengan `FORCE ROW LEVEL SECURITY` di tabel multi-tenant, `uuidv7()`, `numeric(19,2)` / `numeric(19,4)` / `numeric(18,3)` (zero floating point untuk uang), serta trigger append-only pada `journal_entries`, `journal_lines`, `stock_movements`, dan `audit_logs`.
+- **Cache & Session**: Redis 7 (`requirepass` + AOF) + Sanctum Stateful SPA Cookie & CSRF + Service Worker PWA statis-only (purge CacheStorage & IndexedDB saat logout).
 
-Peran, izin, dan separation of duties: `DECISION_LOG.md` D-009. Segment target = konter HP kecil 1–2 pegawai (aksesoris + pulsa/paket data + servis ringan).
+## Cara Menjalankan (Windows Double-Click Launcher)
 
-## Status proyek
+Cukup **double-click** berkas:
 
-**Gate 1 — Kontrak. Kode belum ada.**
+```text
+start-konter-os.bat
+```
 
-Repo saat ini hanya berisi dokumentasi:
+Skrip `start-konter-os.bat` (memanggil `scripts/start-dev.ps1`) secara otomatis:
+1. Memeriksa perkakas sistem (`php`, `composer`, `node`, `npm`, `docker`) dan menyalakan Docker Desktop bila belum aktif.
+2. Menyiapkan `infrastructure/.env` & `backend/.env` dari template dan menghasilkan `APP_KEY` bila masih kosong.
+3. Menjalankan kontainer PostgreSQL 18 dan Redis 7 hingga status `healthy`.
+4. Memasang dependensi (`composer install` / `npm install`) bila belum tersedia, lalu menjalankan `php artisan migrate --force` dan `php artisan db:seed --force`.
+5. Mendeteksi port bebas secara otomatis (mulai `4242` untuk backend & `4243` untuk frontend tanpa bentrok port), menyalakan Laravel + Next.js, dan membuka halaman aplikasi di browser.
 
-- `DECISION_LOG.md` — keputusan mengikat D-001..D-016 + asumsi terbuka A-1..A-9.
-- `TODO.md` — papan kerja dan status lane.
-- `docs/00_DISCOVERY/vision-input.md` — input visi mentah owner.
-- `docs/07_REVIEW/` — enam artefak kritik + `00-RINGKASAN-KRITIK.md`.
-- `AGENTS.md`, `ENGINEERING_LESSONS.md`, `REJECTED_APPROACHES.md`, `KNOWN_ISSUES.md` — berkas governance.
+## Akun Demo (untuk mencoba semua fitur)
 
-Belum ada: kode program, migrasi, CI, `scripts/verify.ps1`, maupun infrastruktur. Koding **dilarang dimulai** sebelum `SPEC.md` + `DECISION_LOG.md` disetujui (`DECISION_LOG.md` D-016). Urutan gate lengkap: `docs/07_REVIEW/00-RINGKASAN-KRITIK.md` §6.
+Ingin langsung mengecek fungsi tanpa input data manual? Jalankan launcher dengan data demo:
 
-## Struktur folder yang direncanakan
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\start-dev.ps1 -WithDemo
+```
 
-Monorepo. Folder berikut **direncanakan**, belum dibuat.
+Akun siap pakai (owner / manager / kasir / staff), rincian data demo, dan skenario uji:
+**[`docs/04_DEVELOPMENT/DEMO-ACCOUNTS.md`](docs/04_DEVELOPMENT/DEMO-ACCOUNTS.md)**.
 
-| Folder | Isi yang direncanakan |
-|---|---|
-| `docs/` | Dokumentasi per fase (discovery, product, system design, UI/UX, development, testing, deployment) — struktur mengikuti `docs/00_DISCOVERY/vision-input.md` §13 |
-| `frontend/` | Aplikasi Next.js + TypeScript (web responsive-first + PWA installable) |
-| `backend/` | Aplikasi Laravel (API, Policy, ledger, job queue) |
-| `infrastructure/` | Docker Compose, konfigurasi lingkungan, backup/PITR, monitoring |
-| `tests/` | Fixture dan pengujian lintas-lapisan |
-| `scripts/` | Gerbang verifikasi `scripts/verify.ps1` dan utilitas repo |
+> Data demo memakai tenant terpisah (`Konter Demo`) dan seeder menolak berjalan saat
+> `APP_ENV=production`. Jangan pakai kredensial demo pada deployment nyata.
 
-## Cara mulai
+## Gerbang Verifikasi Mekanis
 
-**Belum ada.** Repo belum punya kode, dependensi, kontainer, maupun skrip yang bisa dijalankan, sehingga tidak ada perintah instalasi atau menjalankan aplikasi yang sah saat ini. Perintah apa pun akan ditulis setelah scaffold dibuat pada Gate 2 — tidak ada perintah yang diarang di sini.
+Untuk memverifikasi keseluruhan integritas (keberadaan berkas wajib, Docker Compose, pemindaian port, Pint, PHPStan Level 6, Pest Test Suite, TypeScript, ESLint, Next.js build, migrasi naik & turun):
 
-## Rujukan
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\verify.ps1
+```
+
+## Rujukan Dokumentasi
 
 | Kebutuhan | Berkas |
 |---|---|
-| Keputusan mengikat + asumsi terbuka | `DECISION_LOG.md` |
-| Papan kerja aktif | `TODO.md` |
-| Rekonsiliasi kritik, gap, urutan gate, aturan mengikat | `docs/07_REVIEW/00-RINGKASAN-KRITIK.md` |
-| Visi mentah owner | `docs/00_DISCOVERY/vision-input.md` |
-| Aturan lokal untuk agent & kontributor | `AGENTS.md` |
-| Pelajaran kegagalan, pendekatan ditolak, isu terbuka | `ENGINEERING_LESSONS.md` · `REJECTED_APPROACHES.md` · `KNOWN_ISSUES.md` |
+| Keputusan arsitektural & asumsi | `DECISION_LOG.md` |
+| Papan status tugas | `TODO.md` |
+| Spesifikasi produk & acceptance criteria | `docs/01_PRODUCT/spec.md` |
+| Desain basis data & COA | `docs/02_SYSTEM_DESIGN/database-design.md` |
+| Matriks peran & izin | `docs/02_SYSTEM_DESIGN/permissions.md` |
+| Aturan rekayasa lokal | `AGENTS.md` |
+| Akun & data demo | `docs/04_DEVELOPMENT/DEMO-ACCOUNTS.md` |
+| Panduan deployment & backup | `docs/06_DEPLOYMENT/deployment-guide.md` · `docs/06_DEPLOYMENT/backup-strategy.md` |

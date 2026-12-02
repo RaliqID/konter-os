@@ -103,7 +103,7 @@ export function ModuleScaffold({
                       .slice(0, 6)
                       .map(([key, value]) => (
                         <span key={key} className="text-secondary">
-                          <span className="text-2xs uppercase tracking-[0.04em] text-muted">{key}</span>{" "}
+                          <span className="text-2xs uppercase tracking-[0.04em] text-muted-foreground">{key}</span>{" "}
                           <span className="tabular text-primary">{String(value)}</span>
                         </span>
                       ))}

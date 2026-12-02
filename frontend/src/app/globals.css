@@ -36,7 +36,7 @@
   --color-surface-selected: var(--color-teal-50);
   --color-primary: var(--color-ink-900);
   --color-secondary: var(--color-ink-700);
-  --color-muted: var(--color-ink-600);
+  --color-muted: var(--color-surface-3);
   --color-disabled: var(--color-ink-400);
   --color-on-brand: #ffffff;
   --color-brand: var(--color-teal-700);
@@ -51,6 +51,29 @@
   --color-danger-fg: var(--color-red-700);
   --color-success-bg: var(--color-green-50);
   --color-success-fg: var(--color-green-700);
+
+  /* Alias kompatibilitas (dipakai komponen). Tanpa ini, utility seperti
+     `bg-card`, `text-foreground`, `text-primary-foreground`, atau `border-border`
+     tidak menghasilkan CSS apa pun sehingga teks bisa tampil hitam di atas hitam
+     dan kartu kehilangan garis. Token di bawah hanya memetakan ke palet di atas,
+     jadi tidak ada warna baru yang menyimpang dari pedoman desain. */
+  --color-background: var(--color-surface-0);
+  --color-foreground: var(--color-ink-900);
+  --color-card: var(--color-surface-1);
+  --color-card-foreground: var(--color-ink-900);
+  --color-popover: var(--color-surface-1);
+  --color-popover-foreground: var(--color-ink-900);
+  --color-border: var(--color-line-subtle);
+  --color-input: var(--color-line-default);
+  --color-ring: var(--color-teal-700);
+  --color-primary-foreground: var(--color-on-brand);
+  --color-secondary-foreground: var(--color-on-brand);
+  --color-muted-foreground: var(--color-ink-600);
+  --color-accent: var(--color-surface-2);
+  --color-accent-foreground: var(--color-ink-900);
+  --color-destructive: var(--color-rust-700);
+  --color-destructive-foreground: var(--color-on-brand);
+  --color-surface: var(--color-surface-1);
 
   /* Radius (§10.4) */
   --radius-xs: 4px;

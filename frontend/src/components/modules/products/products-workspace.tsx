@@ -125,7 +125,7 @@ export function ProductsWorkspace() {
               aria-hidden="true"
               size={16}
               strokeWidth={1.75}
-              className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted"
+              className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted-foreground"
             />
             <input
               type="search"
@@ -143,7 +143,7 @@ export function ProductsWorkspace() {
                   setDebouncedQuery("");
                 }}
                 aria-label="Bersihkan kata kunci pencarian"
-                className="absolute top-1/2 right-2 flex size-8 -translate-y-1/2 items-center justify-center rounded-xs text-muted hover:bg-surface-2 hover:text-primary"
+                className="absolute top-1/2 right-2 flex size-8 -translate-y-1/2 items-center justify-center rounded-xs text-muted-foreground hover:bg-surface-2 hover:text-primary"
               >
                 <X aria-hidden="true" size={15} strokeWidth={1.75} />
               </button>
@@ -186,7 +186,7 @@ export function ProductsWorkspace() {
             );
           })}
           {resource.data !== null ? (
-            <span className="tabular ml-auto text-xs text-muted">
+            <span className="tabular ml-auto text-xs text-muted-foreground">
               Menampilkan {filteredItems.length} dari {resource.data.count} produk
             </span>
           ) : null}
@@ -261,7 +261,7 @@ export function ProductsWorkspace() {
                         <p className="break-words text-base font-semibold text-primary">
                           {item.name}
                         </p>
-                        <p className="mt-0.5 break-all font-mono text-xs text-muted">
+                        <p className="mt-0.5 break-all font-mono text-xs text-muted-foreground">
                           {item.sku}
                           {item.barcode !== null ? ` · ${item.barcode}` : ""}
                         </p>
@@ -283,11 +283,11 @@ export function ProductsWorkspace() {
 
                     <div className="grid grid-cols-2 gap-3 border-t border-line-subtle pt-3 text-sm">
                       <div>
-                        <span className="block text-xs text-muted">Harga Jual</span>
+                        <span className="block text-xs text-muted-foreground">Harga Jual</span>
                         <MoneyText value={item.sellPrice} size="md" className="font-semibold" />
                       </div>
                       <div className="text-right">
-                        <span className="block text-xs text-muted">Stok Tersedia</span>
+                        <span className="block text-xs text-muted-foreground">Stok Tersedia</span>
                         <span className="tabular font-semibold text-primary">
                           {formatQuantity(item.qtyOnHand)}
                         </span>
@@ -296,11 +296,11 @@ export function ProductsWorkspace() {
                       {showCostColumns ? (
                         <>
                           <div>
-                            <span className="block text-xs text-muted">Harga Modal</span>
+                            <span className="block text-xs text-muted-foreground">Harga Modal</span>
                             <MoneyText value={item.costPrice} size="md" />
                           </div>
                           <div className="text-right">
-                            <span className="block text-xs text-muted">Modal Rata-rata</span>
+                            <span className="block text-xs text-muted-foreground">Modal Rata-rata</span>
                             <MoneyText value={item.avgCost} size="md" />
                           </div>
                         </>
@@ -313,7 +313,7 @@ export function ProductsWorkspace() {
               {/* Tampilan tabel desktop (>=768px) */}
               <div className="card hidden overflow-x-auto md:block">
                 <table className="w-full border-collapse text-left text-sm">
-                  <thead className="border-b border-line-subtle bg-surface-2 text-xs text-muted">
+                  <thead className="border-b border-line-subtle bg-surface-2 text-xs text-muted-foreground">
                     <tr>
                       <th className="px-4 py-3 font-medium">SKU / Barcode</th>
                       <th className="px-4 py-3 font-medium">Nama Produk</th>
@@ -337,7 +337,7 @@ export function ProductsWorkspace() {
                             {item.sku}
                           </span>
                           {item.barcode !== null ? (
-                            <span className="block font-mono text-2xs text-muted">
+                            <span className="block font-mono text-2xs text-muted-foreground">
                               {item.barcode}
                             </span>
                           ) : null}

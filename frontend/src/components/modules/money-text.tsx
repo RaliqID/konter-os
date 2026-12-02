@@ -20,7 +20,7 @@ const SIZE_CLASSES = {
 export function MoneyText({ value, size = "md", className = "" }: MoneyTextProps) {
   if (value === null) {
     return (
-      <span aria-label="tidak ada nilai" className={`tabular text-muted ${SIZE_CLASSES[size]} ${className}`}>
+      <span aria-label="tidak ada nilai" className={`tabular text-muted-foreground ${SIZE_CLASSES[size]} ${className}`}>
         —
       </span>
     );

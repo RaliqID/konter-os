@@ -58,16 +58,14 @@ final class ShiftFlowTest extends TestCase
         $this->tillAccountId = (string) $migrator->table('accounts')
             ->where('tenant_id', $this->tenantId)->where('code', '1101')->value('id');
 
-        $this->cashAccountId = (string) $migrator->table('cash_accounts')
-            ->where('tenant_id', $this->tenantId)->where('kind', 'till')->value('id');
-
-        if ($this->cashAccountId === '') {
-            $this->cashAccountId = (string) Str::uuid7();
-            $migrator->table('cash_accounts')->insert([
-                'id' => $this->cashAccountId, 'tenant_id' => $this->tenantId, 'branch_id' => $this->branchId,
-                'account_id' => $this->tillAccountId, 'name' => 'Kas Laci Uji', 'kind' => 'till', 'is_active' => true,
-            ]);
-        }
+        // Setiap run memakai laci sendiri (nama unik) supaya shift test ini tidak
+        // bertabrakan dengan shift terbuka milik test lain — aturan "satu laci satu
+        // shift terbuka" kini ditegakkan DB (uq_cash_shifts_one_open_per_cash_account).
+        $this->cashAccountId = (string) Str::uuid7();
+        $migrator->table('cash_accounts')->insert([
+            'id' => $this->cashAccountId, 'tenant_id' => $this->tenantId, 'branch_id' => $this->branchId,
+            'account_id' => $this->tillAccountId, 'name' => 'Kas Laci Uji '.$this->runTag, 'kind' => 'till', 'is_active' => true,
+        ]);
 
         $this->cashierId = $this->makeUser('kasir-shift-'.$this->runTag.'@konter.local', ['kasir']);
         $this->managerId = $this->makeUser('manager-shift-'.$this->runTag.'@konter.local', ['manager']);
@@ -115,6 +113,95 @@ final class ShiftFlowTest extends TestCase
         $this->assertSame('230000.00', $current->json('data.expected_cash'));
 
         $this->closeShift($shiftId, '230000.00')->assertStatus(200);
+    }
+
+    public function test_expense_from_till_reduces_expected_cash_and_keeps_variance_zero(): void
+    {
+        // Regresi G3-11: sebelum `expenses.cash_shift_id` ada, pengeluaran dari laci
+        // tidak terlihat oleh rekonsiliasi sehingga tutup shift melaporkan kekurangan
+        // palsu sebesar nilai pengeluaran.
+        $shift = $this->openShift('200000.00');
+        $shiftId = (string) $shift->json('data.id');
+
+        $this->makeProductAndStock();
+        $this->postSale('shift-exp-'.$this->runTag, '50000.00')->assertStatus(201);
+
+        $expense = $this->actingAs($this->userModel($this->managerId), 'sanctum')
+            ->postJson('/api/v1/finance/expenses', [
+                'category' => 'Bensin kurir',
+                'expense_account_code' => '6100',
+                'cash_account_id' => $this->cashAccountId,
+                'amount' => '20000.00',
+            ]);
+
+        $expense->assertStatus(201);
+        $this->assertSame($shiftId, (string) $expense->json('data.cash_shift_id'), 'Pengeluaran dari laci harus terikat shift yang sedang terbuka.');
+        $this->assertTrue((bool) $expense->json('data.affects_shift_reconciliation'));
+
+        $current = $this->actingAs($this->cashier(), 'sanctum')->getJson('/api/v1/shifts/current');
+        $current->assertStatus(200);
+        // 200.000 float + 30.000 penjualan tunai (harga produk uji) − 20.000 pengeluaran
+        $this->assertSame('210000.00', $current->json('data.expected_cash'));
+
+        $closed = $this->closeShift($shiftId, '210000.00');
+        $closed->assertStatus(200);
+        $this->assertSame('0.00', $closed->json('data.variance'), 'Dengan pengeluaran tercatat, kas fisik 210.000 harus pas.');
+    }
+
+    public function test_cash_receivable_payment_counts_toward_shift_expected_cash(): void
+    {
+        // Regresi: cicilan piutang yang dibayar TUNAI masuk ke laci, jadi harus ikut
+        // dihitung pada tutup shift. Sebelum diperbaiki, tutup shift melaporkan
+        // kelebihan kas palsu sebesar nilai cicilan.
+        $shift = $this->openShift('200000.00');
+        $shiftId = (string) $shift->json('data.id');
+
+        $this->makeProductAndStock();
+        $migrator = DB::connection('pgsql_migrator');
+
+        $customerId = (string) Str::uuid7();
+        $migrator->table('customers')->insert([
+            'id' => $customerId,
+            'tenant_id' => $this->tenantId,
+            'name' => 'Pelanggan Cicilan '.$this->runTag,
+        ]);
+
+        // Bayar sebagian tunai Rp20.000 dari total Rp30.000 -> sisa piutang Rp10.000.
+        $sale = $this->actingAs($this->cashier(), 'sanctum')->postJson('/api/v1/sales', [
+            'items' => [['product_id' => $this->productId, 'qty' => '1']],
+            'payment' => ['method' => 'cash', 'cash_received' => '20000.00'],
+            'customer_id' => $customerId,
+        ], ['Idempotency-Key' => 'shift-recv-sale-'.$this->runTag]);
+
+        $sale->assertStatus(201);
+        $this->assertSame('partial', $sale->json('data.payment_status'));
+
+        $receivableId = (string) $migrator->table('receivables')
+            ->where('transaction_id', (string) $sale->json('data.id'))->value('id');
+        $this->assertNotSame('', $receivableId);
+
+        $pay = $this->actingAs($this->cashier(), 'sanctum')
+            ->postJson('/api/v1/receivables/'.$receivableId.'/pay', [
+                'amount' => '10000.00',
+                'method' => 'cash',
+                'reference' => 'CICIL-SHIFT-'.$this->runTag,
+            ]);
+
+        $pay->assertStatus(200);
+
+        // Cicilan harus terikat shift yang sedang terbuka.
+        $linkedShift = (string) $migrator->table('receivable_payments')
+            ->where('receivable_id', $receivableId)->value('cash_shift_id');
+        $this->assertSame($shiftId, $linkedShift);
+
+        $current = $this->actingAs($this->cashier(), 'sanctum')->getJson('/api/v1/shifts/current');
+        $current->assertStatus(200);
+        // 200.000 float + 20.000 penjualan tunai + 10.000 cicilan piutang tunai
+        $this->assertSame('230000.00', $current->json('data.expected_cash'));
+
+        $closed = $this->closeShift($shiftId, '230000.00');
+        $closed->assertStatus(200);
+        $this->assertSame('0.00', $closed->json('data.variance'));
     }
 
     public function test_closing_with_exact_cash_has_zero_variance_and_no_journal(): void
@@ -273,7 +360,10 @@ final class ShiftFlowTest extends TestCase
     private function openShift(string $openingFloat): TestResponse
     {
         return $this->actingAs($this->cashier(), 'sanctum')
-            ->postJson('/api/v1/shifts', ['opening_float' => $openingFloat]);
+            ->postJson('/api/v1/shifts', [
+                'opening_float' => $openingFloat,
+                'cash_account_id' => $this->cashAccountId,
+            ]);
     }
 
     private function closeShift(

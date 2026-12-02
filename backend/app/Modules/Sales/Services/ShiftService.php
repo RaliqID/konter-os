@@ -86,11 +86,7 @@ final class ShiftService
                 throw new ShiftRejectedException('Cabang kasir belum ditentukan.', 'branch_id');
             }
 
-            $cashAccountId = $cashAccountId ?? (string) $db->table('cash_accounts')
-                ->where('tenant_id', $tenantId)
-                ->where('branch_id', $branchId)
-                ->where('kind', 'till')
-                ->value('id');
+            $cashAccountId = $cashAccountId ?? $this->resolveDefaultTill($db, $tenantId, $branchId);
 
             if ($cashAccountId === '') {
                 throw new ShiftRejectedException(
@@ -283,11 +279,12 @@ final class ShiftService
 
     /**
      * Uang yang seharusnya ada di laci:
-     *   uang awal + seluruh pembayaran tunai shift ini − seluruh refund tunai shift ini.
+     *   uang awal + pembayaran tunai shift + cicilan piutang tunai shift
+     *   − refund tunai shift − pengeluaran kas shift.
      *
-     * Catatan cakupan: pengeluaran kas/petty cash belum ada modulnya; begitu modul
-     * beban mendarat, rumus ini WAJIB ikut diperluas, kalau tidak tutup shift akan
-     * melaporkan selisih palsu.
+     * Pengeluaran hanya dikurangi kalau terikat shift (`expenses.cash_shift_id`),
+     * karena pengeluaran dari bank tidak menyentuh laci. Kalau suatu pengeluaran
+     * tunai tidak terikat shift, ia tidak boleh "ditebak" masuk ke shift mana pun.
      */
     public function expectedCash(string $tenantId, string $shiftId, string $openingFloat): string
     {
@@ -311,9 +308,66 @@ final class ShiftService
             ->whereNotNull('rev.reverses_transaction_id')
             ->sum('p.amount');
 
+        // Pelunasan piutang tunai yang terikat shift ini juga menambah isi laci.
+        $receivableCashIn = (string) $db->table('receivable_payments')
+            ->where('tenant_id', $tenantId)
+            ->where('cash_shift_id', $shiftId)
+            ->sum('amount');
+
+        $expensesOut = (string) $db->table('expenses')
+            ->where('tenant_id', $tenantId)
+            ->where('cash_shift_id', $shiftId)
+            ->sum('amount');
+
         return Money::add(
-            Money::sub(Money::toScale($openingFloat, Money::SCALE_MONEY), Money::toScale($refundsOut, Money::SCALE_MONEY)),
-            Money::toScale($paymentsIn, Money::SCALE_MONEY),
+            Money::sub(
+                Money::sub(
+                    Money::toScale($openingFloat, Money::SCALE_MONEY),
+                    Money::toScale($refundsOut, Money::SCALE_MONEY),
+                ),
+                Money::toScale($expensesOut, Money::SCALE_MONEY),
+            ),
+            Money::add(
+                Money::toScale($paymentsIn, Money::SCALE_MONEY),
+                Money::toScale($receivableCashIn, Money::SCALE_MONEY),
+            ),
+        );
+    }
+
+    /**
+     * Kas laci default hanya boleh ditebak kalau memang cuma ada satu.
+     *
+     * Alasan: kalau cabang punya beberapa laci (mis. laci kasir 1 dan 2) dan
+     * permintaan tidak menyebut laci mana, memilih yang pertama akan menempelkan
+     * shift ke laci yang salah. Lebih baik menolak dan minta pilih.
+     */
+    private function resolveDefaultTill(
+        ConnectionInterface $db,
+        string $tenantId,
+        string $branchId,
+    ): string {
+        $tills = $db->table('cash_accounts')
+            ->where('tenant_id', $tenantId)
+            ->where('branch_id', $branchId)
+            ->where('kind', 'till')
+            ->where('is_active', true)
+            ->limit(2)
+            ->get();
+
+        if ($tills->count() === 1) {
+            return (string) $tills->first()->id;
+        }
+
+        if ($tills->count() > 1) {
+            throw new ShiftRejectedException(
+                'Cabang ini punya lebih dari satu kas laci. Pilih laci yang dipakai untuk shift ini.',
+                'cash_account_id',
+            );
+        }
+
+        throw new ShiftRejectedException(
+            'Kas laci (till) untuk cabang ini belum dibuat. Buat kas laci dulu di pengaturan keuangan.',
+            'cash_account_id',
         );
     }
 

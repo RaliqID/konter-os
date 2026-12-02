@@ -62,29 +62,24 @@ final class ReceivableFlowTest extends TestCase
             ]);
         }
 
-        $this->cashAccountId = (string) $migrator->table('cash_accounts')
+        // Laci sendiri per test: DB kini menegakkan "satu laci satu shift terbuka"
+        // (uq_cash_shifts_one_open_per_cash_account), jadi memakai laci bersama
+        // antar test menghasilkan kegagalan palsu, bukan menguji perilaku aplikasi.
+        $this->cashAccountId = (string) Str::uuid7();
+        $tillAccountId = (string) $migrator->table('accounts')
             ->where('tenant_id', $this->tenantId)
-            ->where('kind', 'till')
+            ->where('code', '1101')
             ->value('id');
 
-        if ($this->cashAccountId === '') {
-            $this->cashAccountId = (string) Str::uuid7();
-            $accountId = (string) $migrator->table('accounts')
-                ->where('tenant_id', $this->tenantId)
-                ->where('code', '1101')
-                ->value('id');
-
-            $migrator->table('cash_accounts')->insert([
-                'id' => $this->cashAccountId,
-                'tenant_id' => $this->tenantId,
-                'branch_id' => $this->branchId,
-                'account_id' => $accountId,
-                'name' => 'Kas Laci Uji',
-                'kind' => 'till',
-                'is_active' => true,
-            ]);
-        }
-
+        $migrator->table('cash_accounts')->insert([
+            'id' => $this->cashAccountId,
+            'tenant_id' => $this->tenantId,
+            'branch_id' => $this->branchId,
+            'account_id' => $tillAccountId,
+            'name' => 'Kas Laci Uji '.Str::lower(Str::random(8)),
+            'kind' => 'till',
+            'is_active' => true,
+        ]);
         $this->cashierId = $this->makeUser('Kasir Uji Piutang', 'kasir-ar-'.$this->runTag.'@konter.local', ['kasir']);
         $this->ownerId = $this->makeUser('Owner Uji Piutang', 'owner-ar-'.$this->runTag.'@konter.local', ['owner']);
 

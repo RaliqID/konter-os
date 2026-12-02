@@ -820,7 +820,7 @@ export function PosWorkspace() {
       <header className="pos-no-print mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <h1 className="text-2xl font-semibold tracking-[-0.02em] text-primary">Kasir</h1>
-          <p className="text-sm text-muted">
+          <p className="text-sm text-muted-foreground">
             Scan barcode, keranjang presisi, pembayaran tunai/piutang, dan struk 58/80mm.
           </p>
         </div>
@@ -1028,7 +1028,7 @@ export function PosWorkspace() {
         <div className="pos-no-print sticky bottom-16 z-30 mt-4 rounded-md border border-line-default bg-surface-1 p-3 shadow-e2 lg:hidden">
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
-              <p className="text-2xs text-muted">{totals.itemCount} item di keranjang</p>
+              <p className="text-2xs text-muted-foreground">{totals.itemCount} item di keranjang</p>
               <p className="tabular font-condensed text-lg font-bold text-primary">
                 {formatRupiah(totals.total)}
               </p>

@@ -288,21 +288,21 @@ export function OpeningBalanceDialog({
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="rounded-md border border-line-subtle bg-surface-2 p-3">
-                <span className="block text-xs text-muted">Kas Awal</span>
+                <span className="block text-xs text-muted-foreground">Kas Awal</span>
                 <MoneyText value={result.cashAmount} size="lg" className="mt-1 block font-semibold" />
               </div>
               <div className="rounded-md border border-line-subtle bg-surface-2 p-3">
-                <span className="block text-xs text-muted">Piutang Awal</span>
+                <span className="block text-xs text-muted-foreground">Piutang Awal</span>
                 <MoneyText value={result.receivablesAmount} size="lg" className="mt-1 block font-semibold" />
               </div>
               <div className="rounded-md border border-line-subtle bg-surface-2 p-3">
-                <span className="block text-xs text-muted">
+                <span className="block text-xs text-muted-foreground">
                   Nilai Stok ({result.stockItemsCount} item)
                 </span>
                 <MoneyText value={result.stockTotalValue} size="lg" className="mt-1 block font-semibold" />
               </div>
               <div className="rounded-md border border-line-subtle bg-surface-2 p-3">
-                <span className="block text-xs text-muted">Modal Owner</span>
+                <span className="block text-xs text-muted-foreground">Modal Owner</span>
                 <MoneyText value={result.ownerEquityAmount} size="lg" className="mt-1 block font-semibold" />
               </div>
             </div>
@@ -396,7 +396,7 @@ export function OpeningBalanceDialog({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="text-sm font-semibold text-primary">Daftar Item Stok Awal</h3>
-                  <p className="text-xs text-muted">
+                  <p className="text-xs text-muted-foreground">
                     Opsional jika belum ada stok fisik, atau tambahkan stok barang yang sudah tersedia.
                   </p>
                 </div>
@@ -412,11 +412,11 @@ export function OpeningBalanceDialog({
               </div>
 
               {activeProducts.length === 0 ? (
-                <p className="rounded-sm border border-line-subtle bg-surface-2 p-3 text-xs text-muted">
+                <p className="rounded-sm border border-line-subtle bg-surface-2 p-3 text-xs text-muted-foreground">
                   Belum ada produk aktif di katalog. Impor atau tambahkan produk terlebih dahulu untuk mengisi stok awal.
                 </p>
               ) : items.length === 0 ? (
-                <p className="rounded-sm border border-dashed border-line-default bg-surface-2 p-3 text-xs text-muted">
+                <p className="rounded-sm border border-dashed border-line-default bg-surface-2 p-3 text-xs text-muted-foreground">
                   Belum ada item stok awal ditambahkan.
                 </p>
               ) : (
@@ -432,7 +432,7 @@ export function OpeningBalanceDialog({
                         className="flex flex-col gap-3 rounded-md border border-line-subtle bg-surface-2 p-3"
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-medium text-muted">Item #{idx + 1}</span>
+                          <span className="text-xs font-medium text-muted-foreground">Item #{idx + 1}</span>
                           <button
                             type="button"
                             onClick={() => handleRemoveItem(item.key)}
@@ -509,7 +509,7 @@ export function OpeningBalanceDialog({
                         </div>
 
                         <div className="flex items-center justify-between border-t border-line-subtle pt-2 text-xs">
-                          <span className="text-muted">Subtotal Nilai Stok</span>
+                          <span className="text-muted-foreground">Subtotal Nilai Stok</span>
                           <MoneyText value={lineSubtotal} size="md" className="font-medium" />
                         </div>
                       </div>
@@ -557,7 +557,7 @@ export function OpeningBalanceDialog({
                 />
               </div>
               {varianceComparison !== 0 ? (
-                <p className="text-xs text-muted">
+                <p className="text-xs text-muted-foreground">
                   Selisih selain Rp0 akan dicatat ke akun penyeimbang saldo awal pada jurnal pembukuan.
                 </p>
               ) : null}

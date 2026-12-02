@@ -66,29 +66,24 @@ final class ConcurrentStockRaceTest extends TestCase
             ]);
         }
 
-        $this->cashAccountId = (string) $migrator->table('cash_accounts')
+        // Laci sendiri per test: DB kini menegakkan "satu laci satu shift terbuka"
+        // (uq_cash_shifts_one_open_per_cash_account), jadi memakai laci bersama
+        // antar test menghasilkan kegagalan palsu, bukan menguji perilaku aplikasi.
+        $this->cashAccountId = (string) Str::uuid7();
+        $tillAccountId = (string) $migrator->table('accounts')
             ->where('tenant_id', $this->tenantId)
-            ->where('kind', 'till')
+            ->where('code', '1101')
             ->value('id');
 
-        if ($this->cashAccountId === '') {
-            $this->cashAccountId = (string) Str::uuid7();
-            $accountId = (string) $migrator->table('accounts')
-                ->where('tenant_id', $this->tenantId)
-                ->where('code', '1101')
-                ->value('id');
-
-            $migrator->table('cash_accounts')->insert([
-                'id' => $this->cashAccountId,
-                'tenant_id' => $this->tenantId,
-                'branch_id' => $this->branchId,
-                'account_id' => $accountId,
-                'name' => 'Kas Laci Uji Race',
-                'kind' => 'till',
-                'is_active' => true,
-            ]);
-        }
-
+        $migrator->table('cash_accounts')->insert([
+            'id' => $this->cashAccountId,
+            'tenant_id' => $this->tenantId,
+            'branch_id' => $this->branchId,
+            'account_id' => $tillAccountId,
+            'name' => 'Kas Laci Uji '.Str::lower(Str::random(8)),
+            'kind' => 'till',
+            'is_active' => true,
+        ]);
         $this->cashierAId = $this->createCashier('Kasir Race A', 'race-a-'.$this->runTag.'@konter.local');
         $this->cashierBId = $this->createCashier('Kasir Race B', 'race-b-'.$this->runTag.'@konter.local');
 
@@ -215,12 +210,27 @@ final class ConcurrentStockRaceTest extends TestCase
     private function openShift(string $cashierId): string
     {
         $shiftId = (string) Str::uuid7();
+        $migrator = DB::connection('pgsql_migrator');
 
-        DB::connection('pgsql_migrator')->table('cash_shifts')->insert([
+        // Satu kasir = satu laci (aturan DB: satu laci hanya boleh punya satu shift
+        // terbuka). Memberi dua kasir laci yang sama akan mencampur rekonsiliasi kas.
+        $tillId = (string) Str::uuid7();
+        $migrator->table('cash_accounts')->insert([
+            'id' => $tillId,
+            'tenant_id' => $this->tenantId,
+            'branch_id' => $this->branchId,
+            'account_id' => (string) $migrator->table('accounts')
+                ->where('tenant_id', $this->tenantId)->where('code', '1101')->value('id'),
+            'name' => 'Kas Laci Race '.Str::lower(Str::random(8)),
+            'kind' => 'till',
+            'is_active' => true,
+        ]);
+
+        $migrator->table('cash_shifts')->insert([
             'id' => $shiftId,
             'tenant_id' => $this->tenantId,
             'branch_id' => $this->branchId,
-            'cash_account_id' => $this->cashAccountId,
+            'cash_account_id' => $tillId,
             'opened_by' => $cashierId,
             'opened_at' => now(),
             'opening_float' => '200000.00',

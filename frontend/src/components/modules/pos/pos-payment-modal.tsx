@@ -241,7 +241,7 @@ export function PosPaymentModal({
                 <label htmlFor={cashInputId} className="text-sm font-medium text-primary">
                   {mode === "partial" ? "Dibayar sekarang (Rp)" : "Uang tunai diterima (Rp)"}
                 </label>
-                <span className="tabular font-mono text-xs text-muted">
+                <span className="tabular font-mono text-xs text-muted-foreground">
                   {formatRupiah(cashReceivedDigits)}
                 </span>
               </div>
@@ -342,7 +342,7 @@ export function PosPaymentModal({
 
               {compareMoney(settlement.effectiveRounding, "0") !== 0 ? (
                 <div className="flex items-center justify-between gap-2">
-                  <dt className="text-muted">Pembulatan kembalian (Rp100)</dt>
+                  <dt className="text-muted-foreground">Pembulatan kembalian (Rp100)</dt>
                   <dd className="tabular text-secondary">
                     {formatRupiah(settlement.effectiveRounding)}
                   </dd>
@@ -378,7 +378,7 @@ export function PosPaymentModal({
                     </dd>
                   </div>
                   {dueDate !== null ? (
-                    <div className="flex items-center justify-between gap-2 text-xs text-muted">
+                    <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
                       <dt className="flex items-center gap-1">
                         <CalendarDays aria-hidden="true" size={14} strokeWidth={1.75} />
                         <span>Jatuh tempo sisa (+14 hari)</span>

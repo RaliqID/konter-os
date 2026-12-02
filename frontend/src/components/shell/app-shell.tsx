@@ -1,8 +1,8 @@
 "use client";
 
-import { PanelLeft, ShieldCheck, X } from "lucide-react";
+import { Loader2, PanelLeft, ShieldCheck, Store, X } from "lucide-react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import {
@@ -13,15 +13,33 @@ import {
   isActiveRoute,
   navForRole,
   navGroupsForRole,
+  type Role,
 } from "@/lib/navigation";
 
 import { LogoutButton } from "./logout-button";
 import { useRole } from "./role-provider";
-import { RoleSwitcher } from "./role-switcher";
 
 const DASHBOARD_HREF = "/dashboard";
+const PUBLIC_ROUTES = new Set(["/", "/login", "/register"]);
 
-function NavLink({ href, label, icon: Icon, onNavigate }: { href: string; label: string; icon: typeof ShieldCheck; onNavigate?: () => void }) {
+const ROLE_LABELS: Record<Role, string> = {
+  owner: "Owner",
+  manager: "Manajer",
+  kasir: "Kasir",
+  staff: "Staf",
+};
+
+function NavLink({
+  href,
+  label,
+  icon: Icon,
+  onNavigate,
+}: {
+  href: string;
+  label: string;
+  icon: typeof ShieldCheck;
+  onNavigate?: () => void;
+}) {
   const pathname = usePathname();
   const active = isActiveRoute(pathname, href);
   return (
@@ -40,8 +58,36 @@ function NavLink({ href, label, icon: Icon, onNavigate }: { href: string; label:
   );
 }
 
+function AccountBadge() {
+  const { user, tenantName, role } = useRole();
+  const displayName = user?.name ?? "Pengguna";
+  const displayEmail = user?.email ?? "";
+  const displayTenant = tenantName ?? "KONTER OS";
+  const roleLabel = ROLE_LABELS[role];
+
+  return (
+    <div className="rounded-md border border-line-subtle bg-surface-0 p-3">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-medium text-primary">{displayName}</p>
+          {displayEmail.length > 0 ? (
+            <p className="truncate text-2xs text-muted-foreground">{displayEmail}</p>
+          ) : null}
+        </div>
+        <span className="shrink-0 rounded-xs border border-line-subtle bg-surface-selected px-2 py-0.5 text-2xs font-medium text-brand">
+          {roleLabel}
+        </span>
+      </div>
+      <div className="mt-2 flex items-center gap-1.5 border-t border-line-subtle pt-2 text-2xs text-secondary">
+        <Store aria-hidden="true" size={14} strokeWidth={1.75} className="shrink-0 text-muted-foreground" />
+        <span className="truncate">{displayTenant}</span>
+      </div>
+    </div>
+  );
+}
+
 function Sidebar() {
-  const { role } = useRole();
+  const { role, tenantName } = useRole();
   const groups = navGroupsForRole(role);
   const summary = navForRole(role).find((item) => item.group === "utama");
   const settingsVisible = canAccess(SETTINGS_ITEM, role);
@@ -49,8 +95,15 @@ function Sidebar() {
   return (
     <aside className="hidden w-60 shrink-0 border-r border-line-subtle bg-surface-1 lg:flex lg:flex-col">
       <div className="flex items-center gap-2 border-b border-line-subtle px-4 py-4">
-        <ShieldCheck aria-hidden="true" size={20} strokeWidth={1.75} className="text-brand" />
-        <span className="font-condensed text-md font-semibold tracking-[-0.01em] text-primary">KONTER OS</span>
+        <ShieldCheck aria-hidden="true" size={20} strokeWidth={1.75} className="shrink-0 text-brand" />
+        <div className="min-w-0 flex-1">
+          <span className="block font-condensed text-md font-semibold tracking-[-0.01em] text-primary">
+            KONTER OS
+          </span>
+          {tenantName !== null && tenantName.length > 0 ? (
+            <span className="block truncate text-2xs text-muted-foreground">{tenantName}</span>
+          ) : null}
+        </div>
       </div>
 
       <nav aria-label="Navigasi utama" className="flex-1 overflow-y-auto px-3 py-4">
@@ -63,7 +116,7 @@ function Sidebar() {
         ) : null}
         {groups.map((group) => (
           <div key={group.id} className="mb-4 last:mb-0">
-            <p className="px-3 pb-1 text-2xs font-medium uppercase tracking-[0.06em] text-muted">{group.label}</p>
+            <p className="px-3 pb-1 text-2xs font-medium uppercase tracking-[0.06em] text-muted-foreground">{group.label}</p>
             <ul className="flex flex-col gap-1">
               {group.items.map((item) => (
                 <li key={item.href}>
@@ -75,9 +128,9 @@ function Sidebar() {
         ))}
       </nav>
 
-      <div aria-label="Area akun" className="flex flex-col gap-4 border-t border-line-subtle px-3 py-4">
+      <div aria-label="Area akun" className="flex shrink-0 flex-col gap-3 border-t border-line-subtle px-3 py-4">
         {settingsVisible ? <NavLink href={SETTINGS_ITEM.href} label={SETTINGS_ITEM.label} icon={SETTINGS_ITEM.icon} /> : null}
-        <RoleSwitcher />
+        <AccountBadge />
         <LogoutButton />
       </div>
     </aside>
@@ -91,8 +144,6 @@ function MobileNav() {
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const visibleItems = navForRole(role);
-  // Sisakan 1 slot untuk tombol Menu/Akun agar total tab bottom nav maksimal MOBILE_PRIMARY_LIMIT (5)
-  // dan aksi Keluar (purge cache + IndexedDB) selalu terjangkau di layar mobile 375px untuk semua peran.
   const primary = visibleItems.slice(0, Math.max(1, MOBILE_PRIMARY_LIMIT - 1));
   const settingsVisible = canAccess(SETTINGS_ITEM, role);
 
@@ -142,7 +193,7 @@ function MobileNav() {
               ) : null}
             </nav>
             <div className="mt-4 border-t border-line-subtle pt-4">
-              <RoleSwitcher />
+              <AccountBadge />
             </div>
             <div className="mt-4 border-t border-line-subtle pt-4">
               <LogoutButton />
@@ -195,21 +246,59 @@ function MobileNav() {
 
 function TopBar() {
   const pathname = usePathname();
+  const { tenantName } = useRole();
   const item = findNavItem(pathname);
   const title = item?.label ?? "KONTER OS";
 
   return (
-    <header className="sticky top-0 z-30 flex min-h-14 items-center gap-3 border-b border-line-subtle bg-surface-1 px-4 lg:px-6">
+    <header className="sticky top-0 z-30 flex min-h-14 items-center justify-between gap-3 border-b border-line-subtle bg-surface-1 px-4 lg:px-6">
       <Link href={DASHBOARD_HREF} className="flex min-w-0 items-center gap-2 lg:hidden">
         <ShieldCheck aria-hidden="true" size={20} strokeWidth={1.75} className="shrink-0 text-brand" />
         <span className="truncate font-condensed text-base font-semibold text-primary">{title}</span>
       </Link>
-      <p className="hidden text-sm text-muted lg:block">Kasir, stok, dan kas dalam satu tempat</p>
+      <p className="hidden text-sm text-muted-foreground lg:block">Kasir, stok, dan kas dalam satu tempat</p>
+      {tenantName !== null && tenantName.length > 0 ? (
+        <div className="flex min-w-0 items-center gap-1.5 rounded-xs border border-line-subtle bg-surface-0 px-2.5 py-1 text-xs font-medium text-secondary">
+          <Store aria-hidden="true" size={14} strokeWidth={1.75} className="shrink-0 text-brand" />
+          <span className="max-w-40 truncate sm:max-w-64">{tenantName}</span>
+        </div>
+      ) : null}
     </header>
   );
 }
 
-export function AppShell({ children }: { children: ReactNode }) {
+function ProtectedShell({ children }: { children: ReactNode }) {
+  const router = useRouter();
+  const { authStatus } = useRole();
+
+  useEffect(() => {
+    if (authStatus === "unauthenticated") {
+      router.replace("/login");
+    }
+  }, [authStatus, router]);
+
+  if (authStatus === "loading") {
+    return (
+      <div className="flex min-h-dvh items-center justify-center bg-surface-0 px-4">
+        <div className="card flex items-center gap-3 px-5 py-4">
+          <Loader2 aria-hidden="true" size={18} strokeWidth={1.75} className="animate-spin text-brand" />
+          <span className="text-sm font-medium text-secondary">Memverifikasi sesi...</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (authStatus === "unauthenticated") {
+    return (
+      <div className="flex min-h-dvh items-center justify-center bg-surface-0 px-4">
+        <div className="card flex items-center gap-3 px-5 py-4">
+          <Loader2 aria-hidden="true" size={18} strokeWidth={1.75} className="animate-spin text-brand" />
+          <span className="text-sm font-medium text-secondary">Mengalihkan ke halaman masuk...</span>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <>
       <a href="#konten" className="skip-link">
@@ -227,4 +316,15 @@ export function AppShell({ children }: { children: ReactNode }) {
       <MobileNav />
     </>
   );
+}
+
+export function AppShell({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
+  const isPublicRoute = PUBLIC_ROUTES.has(pathname);
+
+  if (isPublicRoute) {
+    return <>{children}</>;
+  }
+
+  return <ProtectedShell>{children}</ProtectedShell>;
 }

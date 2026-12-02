@@ -50,3 +50,6 @@ desktop.ini
 
 # Artefak tool browser automation (screenshot/log MCP, bukan sumber)
 .playwright-mcp/
+
+# Artefak QA (screenshot/hasil uji browser) - dapat dibuat ulang kapan saja
+/artifacts/
