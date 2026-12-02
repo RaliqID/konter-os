@@ -43,7 +43,8 @@ powershell -ExecutionPolicy Bypass -File scripts\start-dev.ps1 -WithDemo
 ```
 
 Akun siap pakai (owner / manager / kasir / staff), rincian data demo, dan skenario uji:
-**[`docs/04_DEVELOPMENT/DEMO-ACCOUNTS.md`](docs/04_DEVELOPMENT/DEMO-ACCOUNTS.md)**.
+**[`docs/08_AKUN_DEMO/README.md`](docs/08_AKUN_DEMO/README.md)** ·
+**[rincian isi data](docs/08_AKUN_DEMO/DATA-DEMO.md)**.
 
 > Data demo memakai tenant terpisah (`Konter Demo`) dan seeder menolak berjalan saat
 > `APP_ENV=production`. Jangan pakai kredensial demo pada deployment nyata.
@@ -66,5 +67,6 @@ powershell -ExecutionPolicy Bypass -File scripts\verify.ps1
 | Desain basis data & COA | `docs/02_SYSTEM_DESIGN/database-design.md` |
 | Matriks peran & izin | `docs/02_SYSTEM_DESIGN/permissions.md` |
 | Aturan rekayasa lokal | `AGENTS.md` |
-| Akun & data demo | `docs/04_DEVELOPMENT/DEMO-ACCOUNTS.md` |
+| Akun demo | `docs/08_AKUN_DEMO/README.md` |
+| Isi data demo & saldo akun | `docs/08_AKUN_DEMO/DATA-DEMO.md` |
 | Panduan deployment & backup | `docs/06_DEPLOYMENT/deployment-guide.md` · `docs/06_DEPLOYMENT/backup-strategy.md` |

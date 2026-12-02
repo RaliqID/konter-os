@@ -8,6 +8,8 @@ use App\Modules\Identity\Services\DocumentNumberService;
 use App\Modules\Sales\Exceptions\ShiftRejectedException;
 use App\Support\Money;
 use Illuminate\Database\ConnectionInterface;
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -95,6 +97,20 @@ final class ShiftService
                 );
             }
 
+            // Satu laci fisik hanya boleh punya satu shift terbuka (siapa pun
+            // pembukanya). Dicek di sini supaya pengguna dapat pesan yang jelas,
+            // bukan error constraint SQL. Constraint tetap jadi lapis kedua.
+            $openOnTill = $db->table('cash_shifts')
+                ->where('tenant_id', $tenantId)
+                ->where('cash_account_id', $cashAccountId)
+                ->where('status', 'open')
+                ->lockForUpdate()
+                ->first();
+
+            if ($openOnTill !== null) {
+                throw $this->tillOccupied($db, $tenantId, $cashAccountId);
+            }
+
             $float = Money::toScale($openingFloat, Money::SCALE_MONEY);
 
             if (Money::isNegative($float)) {
@@ -104,17 +120,26 @@ final class ShiftService
             $businessDate = $this->documentNumbers->businessDate($tenantId);
             $shiftId = (string) Str::uuid7();
 
-            $db->table('cash_shifts')->insert([
-                'id' => $shiftId,
-                'tenant_id' => $tenantId,
-                'branch_id' => $branchId,
-                'cash_account_id' => $cashAccountId,
-                'opened_by' => $userId,
-                'opened_at' => now(),
-                'opening_float' => $float,
-                'business_date' => $businessDate,
-                'status' => 'open',
-            ]);
+            try {
+                $db->table('cash_shifts')->insert([
+                    'id' => $shiftId,
+                    'tenant_id' => $tenantId,
+                    'branch_id' => $branchId,
+                    'cash_account_id' => $cashAccountId,
+                    'opened_by' => $userId,
+                    'opened_at' => now(),
+                    'opening_float' => $float,
+                    'business_date' => $businessDate,
+                    'status' => 'open',
+                ]);
+            } catch (QueryException $exception) {
+                // Balapan antara cek dan insert: laci terisi shift lain lebih dulu.
+                if ($this->isOpenShiftUniqueViolation($exception)) {
+                    throw $this->tillOccupied($db, $tenantId, $cashAccountId);
+                }
+
+                throw $exception;
+            }
 
             $this->auditLogger->record(
                 tenantId: $tenantId,
@@ -332,6 +357,44 @@ final class ShiftService
                 Money::toScale($receivableCashIn, Money::SCALE_MONEY),
             ),
         );
+    }
+
+    /**
+     * Pesan konkret ketika laci sudah dipakai shift terbuka (siapa pun pembukanya).
+     */
+    private function tillOccupied(
+        ConnectionInterface $db,
+        string $tenantId,
+        string $cashAccountId,
+    ): ShiftRejectedException {
+        $open = $db->table('cash_shifts')
+            ->where('tenant_id', $tenantId)
+            ->where('cash_account_id', $cashAccountId)
+            ->where('status', 'open')
+            ->orderByDesc('opened_at')
+            ->first();
+
+        $tillName = (string) ($db->table('cash_accounts')->where('id', $cashAccountId)->value('name') ?? 'laci ini');
+        $openerName = $open !== null
+            ? (string) ($db->table('users')->where('id', $open->opened_by)->value('name') ?? 'pengguna lain')
+            : 'pengguna lain';
+        $since = $open !== null ? Carbon::parse((string) $open->opened_at)->format('H:i') : '-';
+
+        return new ShiftRejectedException(
+            "{$tillName} sedang dipakai shift oleh {$openerName} sejak {$since}. Tutup dulu shift itu.",
+            'cash_account_id',
+        );
+    }
+
+    /**
+     * QueryException berasal dari uq_cash_shifts_one_open_per_cash_account (SQLSTATE 23505)?
+     */
+    private function isOpenShiftUniqueViolation(QueryException $exception): bool
+    {
+        $sqlState = (string) ($exception->errorInfo[0] ?? $exception->getCode());
+
+        return $sqlState === '23505'
+            && str_contains($exception->getMessage(), 'uq_cash_shifts_one_open_per_cash_account');
     }
 
     /**

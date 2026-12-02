@@ -46,6 +46,11 @@ export interface PosParkedCart {
   readonly customer: PosCustomer | null;
 }
 
+export interface PosShiftOpenedBy {
+  readonly id: string;
+  readonly name: string;
+}
+
 export interface PosShiftInfo {
   readonly id: string;
   readonly branchId: string;
@@ -54,6 +59,10 @@ export interface PosShiftInfo {
   readonly businessDate: string;
   readonly status: string;
   readonly expectedCash: Decimal | null;
+  /** Petugas yang membuka shift pada laci ini (bisa bukan pengguna yang login). */
+  readonly openedBy: PosShiftOpenedBy | null;
+  /** true bila shift laci ini milik pengguna yang sedang login. */
+  readonly isMine: boolean;
 }
 
 export interface PosSaleRequestItem {

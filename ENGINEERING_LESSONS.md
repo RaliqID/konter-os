@@ -143,3 +143,40 @@ Tanggal seed: 2026-11-25.
 | **Akar masalah** | Skrip sekali-jalan memakai penanda deskripsi; ketika patch guard gagal diterapkan, penanda tidak dicek dan koreksi berulang |
 | **Aturan pencegah** | Untuk menyeimbangkan angka, pakai rekonsiliasi KONVERGEN: hitung selisih terhadap target, posting hanya selisihnya. Berhenti sendiri saat sudah sesuai, tidak butuh penanda |
 | **Cara verifikasi** | Jalankan seeder dua kali: jumlah jurnal tidak bertambah dan saldo tetap pada target |
+
+### L-15 | Aturan app dan constraint DB tidak sinkron -> pengguna melihat 500 | Terbukti dari layar pengguna
+
+| Aspek | Isi |
+|---|---|
+| **Gejala** | Klik "Buka Shift" di /pos memunculkan `SQLSTATE[23505] ... uq_cash_shifts_one_open_per_cash_account` mentah di UI |
+| **Akar masalah** | `openShift` hanya menolak "user ini sudah punya shift", sedangkan constraint DB menolak "laci ini sudah punya shift". Aturan berbeda, jadi jalur cek app lolos lalu constraint meledak jadi QueryException yang tidak ditangkap controller -> 500 |
+| **Aturan pencegah** | Setiap invariant yang ditegakkan DB WAJIB punya cek eksplisit di service (pesan manusia), DAN constraint tetap jadi lapis kedua; tangkap pelanggaran constraint (SQLSTATE 23505 + nama constraint) lalu ubah ke exception domain. Error lain jangan ditelan |
+| **Cara verifikasi** | Test: buka shift di laci terpakai -> 409 + pesan memuat nama laci & pembuka, tanpa baris baru; E2E HTTP nyata `scripts/e2e-shift.ps1` |
+
+### L-16 | Harness QA yang hanya membaca status tidak menutup alur aksi | Terbukti dari klaim "19/19 PASS"
+
+| Aspek | Isi |
+|---|---|
+| **Gejala** | QA dilaporkan hijau, tetapi aksi utama (buka shift) tetap 500 saat dipakai manusia |
+| **Akar masalah** | QA hanya memanggil `GET /shifts/current` (membaca status) dan merender halaman; tidak pernah MENJALANKAN aksi tulis yang gagal |
+| **Aturan pencegah** | Untuk setiap alur utama, harness wajib melakukan aksi tulis nyata (buka shift, buat penjualan, tutup shift) dan menegaskan hasilnya. "Halaman terbuka" bukan bukti fitur bekerja |
+| **Cara verifikasi** | `scripts/e2e-shift.ps1` menjalankan open/close/reopen lewat HTTP nyata; dijalankan dua kali untuk membuktikan idempoten |
+
+### L-17 | Test yang berbagi DB dev jadi flaky karena data menumpuk | Terbukti dari kegagalan bergantian
+
+| Aspek | Isi |
+|---|---|
+| **Gejala** | Test yang sama kadang lulus kadang gagal (`expected shift id` vs `actual`), tanpa perubahan kode terkait |
+| **Akar masalah** | Fixture membuat laci di cabang bersama tiap run, sehingga "laci milik user" jadi ambigu; resolusi yang memilih "shift open terbaru di cabang" bergantung data sisa run sebelumnya |
+| **Aturan pencegah** | Fixture test WAJIB terisolasi (cabang + laci unik per run), dan query resolusi tidak boleh menebak di antara banyak kandidat (pilih milik sendiri, selain itu hanya kalau tunggal, selain itu null) |
+| **Cara verifikasi** | Jalankan seluruh suite dua kali berturut-turut tanpa perubahan kode; keduanya harus 0 gagal |
+
+### L-18 | `npm run build` mematikan dev server yang sedang jalan | Terbukti dari kejadian nyata
+
+| Aspek | Isi |
+|---|---|
+| **Gejala** | Setelah menjalankan gate penuh, halaman dev yang tadinya hidup mendadak `ERR_CONNECTION_REFUSED` |
+| **Akar masalah** | `next dev` dan `next build` memakai direktori `.next` yang sama; menjalankan `build` saat dev hidup menimpa artefak dev dan mematikan servernya |
+| **Aturan pencegah** | Jangan menjalankan `verify.ps1`/`npm run build` sementara `next dev` untuk proyek yang sama berjalan. Urutan benar: uji build di DB/lingkungan terpisah, atau hentikan dev dulu lalu jalankan dev lagi |
+| **Cara verifikasi** | Setelah gate selesai, `GET /login` harus 200; kalau tidak, nyalakan ulang dengan `scripts/start-dev.ps1` |
+

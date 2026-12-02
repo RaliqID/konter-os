@@ -16,7 +16,7 @@
 | 3 | **Bug akuntansi: pembayaran QRIS/transfer masuk Kas Laci (1101)** | `PaymentRouting` baru + `test_qris_payment_lands_in_ewallet_account_not_till` |
 | 4 | **Bug akuntansi: cicilan piutang tunai tidak dihitung di rekonsiliasi shift** | Migrasi `cash_shift_id` di `receivable_payments` + test baru |
 | 5 | `JournalPoster::post()` jadi atomik | Trigger keseimbangan bersifat DEFERRED; tanpa transaksi, commit autocommit gagal "must have at least 2 lines" |
-| 6 | Data demo lengkap (tenant terpisah) + akun siap pakai | `DemoDataSeeder`, `docs/04_DEVELOPMENT/DEMO-ACCOUNTS.md` |
+| 6 | Data demo lengkap (tenant terpisah) + akun siap pakai | `DemoDataSeeder`, `docs/08_AKUN_DEMO/README.md` + `DATA-DEMO.md` |
 | 7 | Saldo awal kas & persediaan demo dijurnal + rekonsiliasi konvergen | `1101 = Rp200.000`, `1111 = Rp30.000`, `1300 = Rp1.257.000`, trial balance 0 |
 | 8 | Harness QA browser (`scripts/qa-e2e.mjs`) | 19/19 PASS termasuk 375 px tanpa overflow & CacheStorage tanpa data API |
 | 9 | `/finance` diringkas: 8 dari 27 akun + tombol tampilkan semua; jurnal 6 entri pertama | Screenshot + hitungan di UI |

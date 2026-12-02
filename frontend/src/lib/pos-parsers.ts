@@ -134,6 +134,11 @@ export function parseShiftResponse(raw: unknown): PosShiftInfo | null {
     return null;
   }
 
+  const openedByRaw = asRecord(data.opened_by);
+  const openedByName = openedByRaw !== null ? readString(openedByRaw, "name") : null;
+  const openedById = openedByRaw !== null ? readString(openedByRaw, "id") : null;
+  const openedBy = openedByName !== null ? { id: openedById ?? "", name: openedByName } : null;
+
   return {
     id,
     branchId,
@@ -142,6 +147,10 @@ export function parseShiftResponse(raw: unknown): PosShiftInfo | null {
     businessDate,
     status,
     expectedCash: readDecimal(data, "expected_cash"),
+    openedBy,
+    // Bila backend tidak mengirim `is_mine`, anggap milik sendiri agar tidak
+    // salah memblokir kasir pada laci yang sah (kontrak baru selalu mengirimnya).
+    isMine: readBoolean(data, "is_mine") ?? true,
   };
 }
 

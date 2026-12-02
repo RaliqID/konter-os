@@ -96,6 +96,19 @@ function extractApiErrorDetail(error: unknown): string {
   return apiErrorMessage(error);
 }
 
+/**
+ * Pesan untuk kegagalan `POST /shifts`. Server mengirim `message` bahasa manusia
+ * pada 409/422; status lain (mis. 500) bisa memuat SQL/stack mentah sehingga
+ * WAJIB diganti pesan generik agar isi error tidak pernah bocor ke UI.
+ */
+function shiftOpenErrorMessage(error: unknown): string {
+  if (isApiError(error) && (error.status === 409 || error.status === 422 || error.status === 403)) {
+    const message = error.message.trim();
+    if (message.length > 0) return message;
+  }
+  return "Gagal membuka shift. Coba lagi.";
+}
+
 interface UndoSnapshot {
   readonly item: PosCartItem;
   readonly index: number;
@@ -143,6 +156,18 @@ export function PosWorkspace() {
   const customers = useMemo(() => customerResource.data ?? [], [customerResource.data]);
   const activeShift = shiftResource.data ?? null;
   const shiftKnownClosed = shiftResource.phase === "success" && activeShift === null;
+  // Tiga keadaan laci (kontrak GET /shifts/current):
+  //   null            -> belum ada shift terbuka (boleh dibuka)
+  //   is_mine = true  -> shift milik pengguna (operasi normal)
+  //   is_mine = false -> laci dipakai shift petugas lain (jual dinonaktifkan)
+  const shiftForeign = activeShift !== null && !activeShift.isMine;
+  const shiftForeignName = activeShift?.openedBy?.name ?? "petugas lain";
+  const sellBlocked = shiftKnownClosed || shiftForeign;
+  const sellBlockedReason = shiftForeign
+    ? `Laci dipakai shift oleh ${shiftForeignName}.`
+    : shiftKnownClosed
+      ? "Shift kasir belum dibuka."
+      : null;
 
   // State UI pencarian & keranjang
   const [searchQuery, setSearchQuery] = useState("");
@@ -392,7 +417,7 @@ export function PosWorkspace() {
 
   const openPaymentModal = useCallback(
     (preferredMode: PaymentMode = "full") => {
-      if (cartItems.length === 0 || !canSell || shiftKnownClosed) return;
+      if (cartItems.length === 0 || !canSell || sellBlocked) return;
       setPaymentMode(preferredMode);
       if (preferredMode === "partial") {
         setPaymentMethod("cash");
@@ -408,7 +433,7 @@ export function PosWorkspace() {
       setSaleError(null);
       setPaymentOpen(true);
     },
-    [cartItems.length, canSell, shiftKnownClosed, totals.roundedTotal, idempotencyKey, regenerateIdempotency],
+    [cartItems.length, canSell, sellBlocked, totals.roundedTotal, idempotencyKey, regenerateIdempotency],
   );
 
   const handlePaymentModeChange = useCallback(
@@ -507,7 +532,7 @@ export function PosWorkspace() {
   ]);
 
   const handleSubmitSale = useCallback(async () => {
-    if (submittingSale || cartItems.length === 0) return;
+    if (submittingSale || cartItems.length === 0 || sellBlocked) return;
 
     const effectiveMethod: PaymentMethod = paymentMode === "partial" ? "cash" : paymentMethod;
     if (paymentMode === "partial" && selectedCustomer === null) {
@@ -627,6 +652,7 @@ export function PosWorkspace() {
   }, [
     submittingSale,
     cartItems,
+    sellBlocked,
     paymentMode,
     paymentMethod,
     selectedCustomer,
@@ -682,6 +708,11 @@ export function PosWorkspace() {
     focusHome();
   }, [regenerateIdempotency, focusHome]);
 
+  const requestOpenShift = useCallback(() => {
+    setOpenShiftError(null);
+    setOpenShiftDialogOpen(true);
+  }, []);
+
   const handleOpenShiftSubmit = useCallback(
     async (openingFloatDigits: string) => {
       setOpeningShift(true);
@@ -694,7 +725,7 @@ export function PosWorkspace() {
         shiftResource.reload();
         focusHome();
       } catch (error) {
-        setOpenShiftError(extractApiErrorDetail(error));
+        setOpenShiftError(shiftOpenErrorMessage(error));
       } finally {
         setOpeningShift(false);
       }
@@ -826,15 +857,20 @@ export function PosWorkspace() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {activeShift !== null ? (
+          {activeShift !== null && activeShift.isMine ? (
             <span className="chip border-green-700/30 bg-success-bg text-success-fg">
               <Wallet aria-hidden="true" size={14} strokeWidth={1.75} />
               <span className="tabular">Shift aktif ({activeShift.businessDate})</span>
             </span>
+          ) : shiftForeign ? (
+            <span className="chip border-amber-700/40 bg-warning-bg text-warning-fg">
+              <ShieldAlert aria-hidden="true" size={14} strokeWidth={1.75} />
+              <span className="max-w-48 truncate">Laci dipakai {shiftForeignName}</span>
+            </span>
           ) : shiftKnownClosed ? (
             <button
               type="button"
-              onClick={() => setOpenShiftDialogOpen(true)}
+              onClick={requestOpenShift}
               className="btn-secondary min-h-10 border-amber-700/40 bg-warning-bg text-xs text-warning-fg"
             >
               <Wallet aria-hidden="true" size={14} strokeWidth={1.75} />
@@ -901,7 +937,7 @@ export function PosWorkspace() {
             action={
               <button
                 type="button"
-                onClick={() => setOpenShiftDialogOpen(true)}
+                onClick={requestOpenShift}
                 className="btn-primary min-h-10 px-3 text-xs"
               >
                 Buka Shift Sekarang
@@ -909,6 +945,19 @@ export function PosWorkspace() {
             }
           >
             <p>Buka shift dan masukkan modal awal laci sebelum menyimpan transaksi penjualan.</p>
+          </Banner>
+        ) : null}
+
+        {shiftForeign ? (
+          <Banner tone="warning" title={`Laci kas sedang dipakai shift oleh ${shiftForeignName}`}>
+            <p className="flex items-start gap-1.5">
+              <ShieldAlert aria-hidden="true" size={15} strokeWidth={1.75} className="mt-0.5 shrink-0" />
+              <span>
+                Laci ini sedang dipakai shift oleh {shiftForeignName}
+                {activeShift?.businessDate ? ` (sejak tanggal ${activeShift.businessDate})` : ""}. Minta dia menutup
+                shift, atau masuk sebagai dia. Aksi jual dinonaktifkan sampai laci bebas.
+              </span>
+            </p>
           </Banner>
         ) : null}
 
@@ -1019,7 +1068,8 @@ export function PosWorkspace() {
           quickProducts={catalog}
           onQuickAdd={addProductToCart}
           canSell={canSell}
-          shiftMissing={shiftKnownClosed}
+          shiftMissing={sellBlocked}
+          sellBlockedReason={sellBlockedReason}
         />
       </div>
 
@@ -1035,7 +1085,8 @@ export function PosWorkspace() {
             </div>
             <button
               type="button"
-              disabled={!canSell || shiftKnownClosed}
+              disabled={!canSell || sellBlocked}
+              title={sellBlocked ? sellBlockedReason ?? undefined : undefined}
               onClick={() => openPaymentModal("full")}
               className="btn-primary min-h-11 px-4 text-sm font-semibold"
             >

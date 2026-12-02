@@ -147,6 +147,148 @@ try {
     record(`render ${route}`, hasContent && notErrorPage, `${bodyText.trim().length} karakter`);
   }
 
+  // 2b. POS: BUKTIKAN AKSI NYATA, bukan cuma membaca status.
+  //     Bug yang pernah lolos: tombol "Buka Shift" mengembalikan 500 + SQL mentah,
+  //     padahal QA lama hanya membaca /shifts/current. Sekarang:
+  //       (a) tutup shift yang ada lewat API (setup deterministik),
+  //       (b) buka shift baru LEWAT UI (klik form),
+  //       (c) login user lain -> /pos harus menampilkan status laci yang jujur.
+  const bodyText = (target) => target.evaluate(() => document.body.innerText ?? "");
+
+  const readXsrf = async () => {
+    const cookies = await context.cookies();
+    const token = cookies.find((cookie) => cookie.name === "XSRF-TOKEN");
+    return token ? decodeURIComponent(token.value) : "";
+  };
+
+  const apiHeaders = { Accept: "application/json", Referer: `${base}/`, Origin: base };
+
+  const apiGetJson = async (apiPath) =>
+    context.request
+      .get(`${base}${apiPath}`, { headers: apiHeaders, failOnStatusCode: false })
+      .then((response) => response.json())
+      .catch(() => ({}));
+
+  const apiPostJson = async (apiPath, data) => {
+    const xsrf = await readXsrf();
+    return context.request.post(`${base}${apiPath}`, {
+      headers: { ...apiHeaders, "X-XSRF-TOKEN": xsrf },
+      data,
+      failOnStatusCode: false,
+    });
+  };
+
+  const rawSqlPattern = /SQLSTATE|uq_cash_shifts|duplicate key value violates/i;
+
+  // (a) SETUP deterministik: laci harus KOSONG dulu supaya aksi "Buka Shift" benar-benar diuji.
+  //     Kalau setup ini gagal, test WAJIB gagal (bukan diam-diam lulus di cabang lain).
+  const initialShift = await apiGetJson("/api/v1/shifts/current");
+  const setupReadable = initialShift !== null && typeof initialShift === "object";
+  record("POS setup: status shift awal terbaca", setupReadable, JSON.stringify(initialShift).slice(0, 140));
+
+  if (setupReadable && initialShift?.data?.id) {
+    const closeResponse = await apiPostJson(`/api/v1/shifts/${initialShift.data.id}/close`, {
+      cash_counted: String(initialShift.data.expected_cash),
+    });
+    const closeBody = await closeResponse.text();
+    record(
+      "POS setup: shift lama ditutup agar aksi buka bisa diuji",
+      closeResponse.status() === 200,
+      `status=${closeResponse.status()} body=${closeBody.slice(0, 120)}`,
+    );
+  }
+
+  // (b) AKSI NYATA lewat UI (bukan baca status).
+  await page.goto(`${base}/pos`, { waitUntil: "networkidle" });
+  await page.waitForTimeout(1500);
+
+  const openCta = page.locator('button:has-text("Buka Shift")').first();
+  const ctaVisible = (await openCta.count()) > 0 && (await openCta.isVisible().catch(() => false));
+
+  record(
+    "POS menawarkan 'Buka Shift' saat laci bebas",
+    ctaVisible,
+    ctaVisible ? "tombol tampil" : (await bodyText(page)).slice(0, 140),
+  );
+
+  if (ctaVisible) {
+    await openCta.click();
+    await page.waitForTimeout(800);
+
+    const labeled = page.getByLabel(/Modal awal/i).first();
+    const dialogInput = page.locator('[role="dialog"] input, [role="alertdialog"] input').first();
+    const numericInput = page.locator('input[inputmode="numeric"], input[type="number"]').first();
+
+    const floatInput =
+      (await labeled.count()) > 0 ? labeled : (await dialogInput.count()) > 0 ? dialogInput : numericInput;
+
+    if ((await floatInput.count()) > 0) {
+      await floatInput.fill("200000");
+    } else {
+      record("POS: field modal awal laci ditemukan", false, "tidak ada input dikenali di modal");
+    }
+
+    const confirmInDialog = page.locator('[role="dialog"] button:has-text("Buka Shift"), [role="alertdialog"] button:has-text("Buka Shift")');
+    const confirm =
+      (await confirmInDialog.count()) > 0
+        ? confirmInDialog.last()
+        : page.locator('button:has-text("Buka Shift")').last();
+
+    await confirm.click();
+    await page.waitForTimeout(3000);
+
+    const afterOpen = await bodyText(page);
+    const leakedSql = rawSqlPattern.test(afterOpen);
+    const openedOk = /Shift aktif/i.test(afterOpen);
+    const humanBusy = /sedang dipakai shift oleh/i.test(afterOpen);
+
+    await page.screenshot({ path: path.join(artifactsDir, "pos-setelah-buka-shift.png") });
+    record(
+      "AKSI buka shift lewat UI berhasil (shift aktif, tanpa SQL)",
+      !leakedSql && openedOk,
+      leakedSql ? `SQL bocor: ${afterOpen.slice(0, 120)}` : openedOk ? "shift aktif" : `state tak dikenali (busy=${humanBusy}): ${afterOpen.slice(0, 120)}`,
+    );
+  }
+
+  // 2c. User lain melihat laci yang sedang dipakai -> banner jujur + jual dinonaktifkan
+  const secondUser = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    locale: "id-ID",
+    timezoneId: "Asia/Jakarta",
+  });
+  const secondPage = await secondUser.newPage();
+  await secondPage.goto(`${base}/login`, { waitUntil: "domcontentloaded" });
+  await secondPage.fill('input[type="email"]', "kasir@demo.konter.local");
+  await secondPage.fill('input[type="password"]', password);
+  await secondPage.click('button[type="submit"]');
+  await secondPage
+    .waitForURL((url) => !new URL(url).pathname.includes("/login"), { timeout: 20000 })
+    .catch(() => null);
+
+  await secondPage.goto(`${base}/pos`, { waitUntil: "networkidle" });
+  await secondPage.waitForTimeout(1800);
+
+  const kasirText = await bodyText(secondPage);
+  const kasirSeesBusy = /sedang dipakai shift oleh/i.test(kasirText);
+  const kasirNoRawSql = !rawSqlPattern.test(kasirText);
+
+  // Blokir jual harus karena LACI, bukan sekadar karena keranjang kosong:
+  // periksa atribut disabled + title alasan yang dipasang komponen.
+  const payButton = secondPage.locator('button:has-text("Bayar")').first();
+  const payDisabled = (await payButton.count()) > 0 ? await payButton.isDisabled().catch(() => false) : false;
+  const payTitle = (await payButton.count()) > 0 ? ((await payButton.getAttribute("title")) ?? "") : "";
+
+  await secondPage.screenshot({ path: path.join(artifactsDir, "pos-kasir-laci-dipakai.png") });
+  record("kasir melihat 'laci sedang dipakai' (bukan 'belum dibuka')", kasirSeesBusy, kasirSeesBusy ? "banner tampil" : kasirText.slice(0, 140));
+  record("halaman kasir tidak menampilkan SQL mentah", kasirNoRawSql, kasirNoRawSql ? "bersih" : kasirText.slice(0, 140));
+  record(
+    "kasir: tombol Bayar nonaktif karena laci dipakai",
+    payDisabled && /dipakai/i.test(payTitle),
+    `disabled=${payDisabled} title=${JSON.stringify(payTitle)}`,
+  );
+
+  await secondUser.close();
+
   // 3. Dashboard menampilkan angka demo (bukti data nyata, bukan kerangka kosong)
   await page.goto(`${base}/dashboard`, { waitUntil: "networkidle" });
   await page.waitForTimeout(1200);

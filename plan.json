@@ -75,16 +75,20 @@
       "fail": 0
     },
     "pest": {
-      "tests": 102,
-      "passed": 102,
-      "assertions": 697
+      "tests": 105,
+      "passed": 105,
+      "assertions": 716,
+      "runs_back_to_back": 2
     },
     "qa_browser": {
       "tool": "scripts/qa-e2e.mjs (Playwright headless)",
-      "result": "19/19 PASS",
+      "result": "26/26 PASS",
       "covers": [
         "login form nyata",
         "8 route utama merender",
+        "AKSI buka shift lewat UI (setup close 200 -> tombol -> submit -> shift aktif)",
+        "kasir melihat 'laci dipakai' + tombol Bayar disabled dengan alasan",
+        "tidak ada SQL mentah di UI",
         "375px tanpa overflow",
         "CacheStorage tanpa data API",
         "logout purge + proteksi route",
@@ -93,8 +97,19 @@
     },
     "demo": {
       "seeder": "DemoDataSeeder (tenant terpisah, menolak produksi)",
-      "accounts_doc": "docs/04_DEVELOPMENT/DEMO-ACCOUNTS.md",
+      "accounts_doc": "docs/08_AKUN_DEMO/README.md",
       "verified": "4 akun login 200 lewat HTTP; saldo buku = fisik laci"
+    },
+    "e2e_shift": {
+      "tool": "scripts/e2e-shift.ps1 (HTTP nyata)",
+      "result": "10/10 PASS, dijalankan 2x",
+      "covers": [
+        "409 saat laci terpakai (dulu 500)",
+        "current is_mine=false untuk shift user lain",
+        "close variance 0",
+        "open 201",
+        "current is_mine=true"
+      ]
     }
   },
   "completed": [
@@ -307,6 +322,36 @@
       "id": "UI-1",
       "title": "Halaman panjang diringkas (COA 8/27, jurnal 6 entri) + badge terbaca",
       "evidence": "screenshot desktop-finance.png"
+    },
+    {
+      "id": "FIX-6",
+      "title": "Buka shift di laci terpakai: 409 pesan manusia (dulu 500 + SQL)",
+      "evidence": "E2E shift 10/10; Pest 105/105"
+    },
+    {
+      "id": "FIX-7",
+      "title": "GET /shifts/current jujur: opened_by + is_mine, resolusi deterministik",
+      "evidence": "ShiftFlowTest 15/15; E2E is_mine false/true"
+    },
+    {
+      "id": "FIX-8",
+      "title": "POS: status laci 3 keadaan + blokir jual saat laci dipakai orang lain",
+      "evidence": "QA browser 26/26 (disabled=true title='Laci dipakai shift oleh ...')"
+    },
+    {
+      "id": "FIX-9",
+      "title": "Launcher start-dev idempoten (reuse/stale handling, tidak exit 1)",
+      "evidence": "2x run exit 0; run-2 reuse PID"
+    },
+    {
+      "id": "QA-2",
+      "title": "Harness QA menguji AKSI (buka shift), bukan hanya baca status",
+      "evidence": "scripts/qa-e2e.mjs 26/26; scripts/e2e-shift.ps1 10/10"
+    },
+    {
+      "id": "DOC-2",
+      "title": "Dokumen akun demo pindah ke docs/08_AKUN_DEMO + semua tautan diperbaiki",
+      "evidence": "grep DEMO-ACCOUNTS = 0 sisa"
     }
   ],
   "outstanding": [

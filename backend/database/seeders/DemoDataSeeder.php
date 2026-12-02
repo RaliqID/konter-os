@@ -212,12 +212,14 @@ final class DemoDataSeeder extends Seeder
 
         // --- Shift berikutnya DIBUKA dan dibiarkan terbuka ---
         // Supaya pengguna bisa langsung mencoba POS (penjualan menolak tanpa shift).
+        // Pembukanya OWNER: laci demo jangan "dikuasai" kasir, biar login demo mana pun
+        // tetap melihat laci dengan jujur (is_mine hanya benar untuk owner).
         $migrator->table('cash_shifts')->insert([
             'id' => self::SHIFT_ID,
             'tenant_id' => self::TENANT_ID,
             'branch_id' => self::BRANCH_ID,
             'cash_account_id' => $tillId,
-            'opened_by' => $cashierId,
+            'opened_by' => $ownerId,
             'opened_at' => now(),
             'opening_float' => '200000.00',
             'business_date' => now()->format('Y-m-d'),

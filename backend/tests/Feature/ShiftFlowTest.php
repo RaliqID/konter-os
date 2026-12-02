@@ -42,18 +42,14 @@ final class ShiftFlowTest extends TestCase
         $this->tenantId = (string) TenantSeeder::DEFAULT_TENANT_ID;
         $migrator = DB::connection('pgsql_migrator');
 
-        $this->branchId = (string) $migrator->table('branches')
-            ->where('tenant_id', $this->tenantId)
-            ->where('code', 'MAIN')
-            ->value('id');
-
-        if ($this->branchId === '') {
-            $this->branchId = (string) Str::uuid7();
-            $migrator->table('branches')->insert([
-                'id' => $this->branchId, 'tenant_id' => $this->tenantId, 'code' => 'MAIN',
-                'name' => 'Toko Utama', 'timezone' => 'Asia/Jakarta', 'is_active' => true,
-            ]);
-        }
+        // Cabang unik per run (kode UJI-<runTag>) dengan TEPAT SATU laci. Data uji
+        // di cabang MAIN menumpuk antar-run sehingga "laci mana yang dipakai user"
+        // jadi ambigu; cabang terisolasi membuat `current` deterministik.
+        $this->branchId = (string) Str::uuid7();
+        $migrator->table('branches')->insert([
+            'id' => $this->branchId, 'tenant_id' => $this->tenantId, 'code' => 'UJI-'.$this->runTag,
+            'name' => 'Toko Uji '.$this->runTag, 'timezone' => 'Asia/Jakarta', 'is_active' => true,
+        ]);
 
         $this->tillAccountId = (string) $migrator->table('accounts')
             ->where('tenant_id', $this->tenantId)->where('code', '1101')->value('id');
@@ -90,7 +86,7 @@ final class ShiftFlowTest extends TestCase
         $first->assertStatus(201);
 
         $second = $this->openShift('50000.00');
-        $second->assertStatus(422);
+        $second->assertStatus(409);
         $this->assertStringContainsStringIgnoringCase('shift terbuka', (string) $second->json('message'));
 
         $this->closeShift((string) $first->json('data.id'), '100000.00')->assertStatus(200);
@@ -113,6 +109,69 @@ final class ShiftFlowTest extends TestCase
         $this->assertSame('230000.00', $current->json('data.expected_cash'));
 
         $this->closeShift($shiftId, '230000.00')->assertStatus(200);
+    }
+
+    public function test_cannot_open_shift_on_till_already_used_by_another_user(): void
+    {
+        $first = $this->openShift('100000.00');
+        $first->assertStatus(201);
+
+        $migrator = DB::connection('pgsql_migrator');
+        $before = (int) $migrator->table('cash_shifts')->where('cash_account_id', $this->cashAccountId)->count();
+
+        // Manager tidak punya shift sendiri, tapi laci sudah dipakai kasir.
+        $second = $this->openShiftAs($this->managerId, '50000.00', $this->cashAccountId);
+
+        $second->assertStatus(409);
+        $this->assertSame('cash_account_id', $second->json('field'));
+        $this->assertStringContainsString(
+            'Kas Laci Uji '.$this->runTag.' sedang dipakai shift oleh',
+            (string) $second->json('message'),
+        );
+        $this->assertStringContainsString(
+            'Pengguna Uji kasir-shift-'.$this->runTag.'@konter.local',
+            (string) $second->json('message'),
+            'Pesan 409 wajib menyebut siapa pembuka shift yang sedang memakai laci.',
+        );
+
+        $after = (int) $migrator->table('cash_shifts')->where('cash_account_id', $this->cashAccountId)->count();
+        $this->assertSame($before, $after, 'Laci yang sudah terpakai tidak boleh menambah baris cash_shifts.');
+
+        $this->closeShift((string) $first->json('data.id'), '100000.00')->assertStatus(200);
+    }
+
+    public function test_current_shift_sees_other_users_shift_on_same_till(): void
+    {
+        $shift = $this->openShift('200000.00');
+        $shiftId = (string) $shift->json('data.id');
+
+        // Manager (user lain, cabang default sama) harus melihat shift yang dibuka kasir.
+        $current = $this->actingAs($this->userModel($this->managerId), 'sanctum')
+            ->getJson('/api/v1/shifts/current');
+
+        $current->assertStatus(200);
+        $this->assertSame($shiftId, (string) $current->json('data.id'));
+        $this->assertFalse((bool) $current->json('data.is_mine'));
+        $this->assertSame($this->cashierId, (string) $current->json('data.opened_by.id'));
+        $this->assertNotSame('', (string) $current->json('data.opened_by.name'));
+        $this->assertSame('200000.00', $current->json('data.expected_cash'));
+
+        $this->closeShift($shiftId, '200000.00')->assertStatus(200);
+    }
+
+    public function test_current_shift_marks_own_shift_as_mine(): void
+    {
+        $shift = $this->openShift('150000.00');
+        $shiftId = (string) $shift->json('data.id');
+
+        $current = $this->actingAs($this->cashier(), 'sanctum')->getJson('/api/v1/shifts/current');
+
+        $current->assertStatus(200);
+        $this->assertSame($shiftId, (string) $current->json('data.id'));
+        $this->assertTrue((bool) $current->json('data.is_mine'));
+        $this->assertSame($this->cashierId, (string) $current->json('data.opened_by.id'));
+
+        $this->closeShift($shiftId, '150000.00')->assertStatus(200);
     }
 
     public function test_expense_from_till_reduces_expected_cash_and_keeps_variance_zero(): void
@@ -223,7 +282,7 @@ final class ShiftFlowTest extends TestCase
 
         $closed = $this->closeShift((string) $shift->json('data.id'), '95000.00');
 
-        $closed->assertStatus(422);
+        $closed->assertStatus(409);
         $this->assertStringContainsStringIgnoringCase('penjelasan', (string) $closed->json('message'));
         $this->assertSame('open', $this->fetchShiftStatus((string) $shift->json('data.id')));
 
@@ -266,12 +325,12 @@ final class ShiftFlowTest extends TestCase
 
         // Rp50.000 > ambang Rp10.000, tanpa approver => ditolak.
         $noApprover = $this->closeShift($shiftId, '50000.00', 'kas hilang');
-        $noApprover->assertStatus(422);
+        $noApprover->assertStatus(409);
         $this->assertStringContainsStringIgnoringCase('persetujuan', (string) $noApprover->json('message'));
 
         // Approver = kasir penutup sendiri => ditolak (separation of duties).
         $selfApprove = $this->closeShift($shiftId, '50000.00', 'kas hilang', $this->cashierId);
-        $selfApprove->assertStatus(422);
+        $selfApprove->assertStatus(409);
         $this->assertStringContainsStringIgnoringCase('boleh orang yang sama', (string) $selfApprove->json('message'));
 
         // Approver manager => diterima.
@@ -289,7 +348,7 @@ final class ShiftFlowTest extends TestCase
         $manager = $this->actingAs($this->userModel($this->managerId), 'sanctum')
             ->postJson('/api/v1/shifts/'.$shiftId.'/close', ['cash_counted' => '100000.00']);
 
-        $manager->assertStatus(422);
+        $manager->assertStatus(409);
         $this->assertStringContainsStringIgnoringCase('yang membuka shift', (string) $manager->json('message'));
 
         $this->closeShift($shiftId, '100000.00')->assertStatus(200);
@@ -303,7 +362,7 @@ final class ShiftFlowTest extends TestCase
         $this->closeShift($shiftId, '100000.00')->assertStatus(200);
         $again = $this->closeShift($shiftId, '100000.00');
 
-        $again->assertStatus(422);
+        $again->assertStatus(409);
         $this->assertStringContainsStringIgnoringCase('sudah ditutup', (string) $again->json('message'));
     }
 
@@ -363,6 +422,15 @@ final class ShiftFlowTest extends TestCase
             ->postJson('/api/v1/shifts', [
                 'opening_float' => $openingFloat,
                 'cash_account_id' => $this->cashAccountId,
+            ]);
+    }
+
+    private function openShiftAs(string $userId, string $openingFloat, string $cashAccountId): TestResponse
+    {
+        return $this->actingAs($this->userModel($userId), 'sanctum')
+            ->postJson('/api/v1/shifts', [
+                'opening_float' => $openingFloat,
+                'cash_account_id' => $cashAccountId,
             ]);
     }
 

@@ -8,7 +8,6 @@ use App\Modules\Sales\Services\ShiftService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\ValidationException;
 
 final class ShiftController extends Controller
 {
@@ -21,6 +20,11 @@ final class ShiftController extends Controller
 
         $db = DB::connection(DB::getDefaultConnection());
 
+        // Deterministik: jangan menebak laci. Urutan resolusi:
+        //  1. Shift 'open' milik user sendiri (laci mana pun).
+        //  2. Cabang default punya TEPAT SATU laci aktif -> shift 'open' pada laci itu.
+        //  3. Di cabang default hanya ada TEPAT SATU shift 'open' di antara laci aktif.
+        //  4. Selain itu -> null.
         $shift = $db->table('cash_shifts')
             ->where('tenant_id', $tenantId)
             ->where('opened_by', $userId)
@@ -29,8 +33,51 @@ final class ShiftController extends Controller
             ->first();
 
         if ($shift === null) {
+            $defaultBranchId = (string) $db->table('users')
+                ->where('tenant_id', $tenantId)
+                ->where('id', $userId)
+                ->value('default_branch_id');
+
+            if ($defaultBranchId !== '') {
+                $activeTillIds = $db->table('cash_accounts')
+                    ->where('tenant_id', $tenantId)
+                    ->where('branch_id', $defaultBranchId)
+                    ->where('kind', 'till')
+                    ->where('is_active', true)
+                    ->pluck('id')
+                    ->all();
+
+                if (count($activeTillIds) === 1) {
+                    $shift = $db->table('cash_shifts')
+                        ->where('tenant_id', $tenantId)
+                        ->where('cash_account_id', $activeTillIds[0])
+                        ->where('status', 'open')
+                        ->orderByDesc('opened_at')
+                        ->first();
+                }
+
+                if ($shift === null && $activeTillIds !== []) {
+                    $openShifts = $db->table('cash_shifts')
+                        ->where('tenant_id', $tenantId)
+                        ->where('branch_id', $defaultBranchId)
+                        ->whereIn('cash_account_id', $activeTillIds)
+                        ->where('status', 'open')
+                        ->orderByDesc('opened_at')
+                        ->limit(2)
+                        ->get();
+
+                    if ($openShifts->count() === 1) {
+                        $shift = $openShifts->first();
+                    }
+                }
+            }
+        }
+
+        if ($shift === null) {
             return response()->json(['data' => null]);
         }
+
+        $openedBy = $db->table('users')->where('id', $shift->opened_by)->first(['id', 'name']);
 
         return response()->json([
             'data' => [
@@ -45,6 +92,11 @@ final class ShiftController extends Controller
                     (string) $shift->id,
                     (string) $shift->opening_float,
                 ),
+                'opened_by' => [
+                    'id' => (string) ($openedBy->id ?? $shift->opened_by),
+                    'name' => (string) ($openedBy->name ?? ''),
+                ],
+                'is_mine' => (string) $shift->opened_by === $userId,
             ],
         ]);
     }
@@ -66,7 +118,7 @@ final class ShiftController extends Controller
                 cashAccountId: $validated['cash_account_id'] ?? null,
             );
         } catch (ShiftRejectedException $exception) {
-            throw ValidationException::withMessages([$exception->field => [$exception->getMessage()]]);
+            return $this->rejected($exception);
         }
 
         return response()->json(['data' => $shift], 201);
@@ -90,9 +142,20 @@ final class ShiftController extends Controller
                 approverUserId: $validated['approver_user_id'] ?? null,
             );
         } catch (ShiftRejectedException $exception) {
-            throw ValidationException::withMessages([$exception->field => [$exception->getMessage()]]);
+            return $this->rejected($exception);
         }
 
         return response()->json(['data' => $result]);
+    }
+
+    /**
+     * Aturan bisnis shift yang ditolak = 409 (konflik keadaan), bukan 422 validasi.
+     */
+    private function rejected(ShiftRejectedException $exception): JsonResponse
+    {
+        return response()->json([
+            'message' => $exception->getMessage(),
+            'field' => $exception->field,
+        ], 409);
     }
 }

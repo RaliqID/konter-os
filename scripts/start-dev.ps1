@@ -43,6 +43,154 @@ function Find-FreePort([int]$StartPort, [int[]]$Exclude = @()) {
     throw "Tidak ditemukan port bebas mulai dari $StartPort."
 }
 
+# ---------------------------------------------------------------------------
+# Deteksi proses dev milik proyek ini (idempotensi & pencegahan server ganda).
+# Hanya proses yang command line-nya menyebut path proyek ini yang dianggap
+# milik proyek ini - tidak pernah menyentuh proses tak dikenal.
+# ---------------------------------------------------------------------------
+function Get-ProcessInfo([int]$ProcessId) {
+    if ($ProcessId -le 0) { return $null }
+    try {
+        return Get-CimInstance Win32_Process -Filter "ProcessId=$ProcessId" -ErrorAction SilentlyContinue
+    } catch {
+        return $null
+    }
+}
+
+function Get-ListeningPortForProcess([int]$ProcessId) {
+    try {
+        $connection = Get-NetTCPConnection -State Listen -OwningProcess $ProcessId -ErrorAction SilentlyContinue |
+            Sort-Object LocalPort | Select-Object -First 1
+        if ($null -ne $connection) { return [int]$connection.LocalPort }
+    } catch {
+    }
+    return 0
+}
+
+function Get-ProjectFrontendServer {
+    $frontendPattern = [regex]::Escape($FrontendDir)
+    $candidates = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
+        $_.Name -ieq 'node.exe' -and $_.CommandLine -and
+        ($_.CommandLine -match $frontendPattern) -and
+        ($_.CommandLine -match '(?i)next')
+    }
+    foreach ($candidate in $candidates) {
+        $port = Get-ListeningPortForProcess ([int]$candidate.ProcessId)
+        if ($port -ge 4200 -and $port -le 4600) {
+            return [pscustomobject]@{ Pid = [int]$candidate.ProcessId; Port = $port }
+        }
+    }
+
+    # Fallback: lockfile Next memuat pid + port server aktif (dev: .next\dev\lock).
+    foreach ($lockPath in @((Join-Path $FrontendDir '.next\dev\lock'), (Join-Path $FrontendDir '.next\lock'))) {
+        if (-not (Test-Path -LiteralPath $lockPath)) { continue }
+        try {
+            $lock = Get-Content -LiteralPath $lockPath -Raw | ConvertFrom-Json
+            $lockPid = [int]$lock.pid
+            $lockPort = [int]$lock.port
+            if ($lockPid -gt 0 -and $lockPort -gt 0 -and $null -ne (Get-ProcessInfo $lockPid)) {
+                return [pscustomobject]@{ Pid = $lockPid; Port = $lockPort }
+            }
+        } catch {
+        }
+    }
+    return $null
+}
+
+function Get-ProjectBackendServer {
+    $backendPattern = [regex]::Escape($BackendDir)
+    $candidates = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
+        $_.Name -ieq 'php.exe' -and $_.CommandLine -and
+        ($_.CommandLine -match $backendPattern) -and
+        ($_.CommandLine -match '(?i)(^|\s)-S(\s|$)')
+    }
+    foreach ($candidate in $candidates) {
+        $port = Get-ListeningPortForProcess ([int]$candidate.ProcessId)
+        if ($port -gt 0) {
+            return [pscustomobject]@{ Pid = [int]$candidate.ProcessId; Port = $port }
+        }
+    }
+    return $null
+}
+
+function Get-ProjectProcessRoot([int]$ProcessId) {
+    $rootPid = $ProcessId
+    $info = Get-ProcessInfo $ProcessId
+    $guard = 0
+    $rootPattern = [regex]::Escape($Root)
+    while ($null -ne $info -and $guard -lt 50) {
+        $guard++
+        $parent = Get-ProcessInfo ([int]$info.ParentProcessId)
+        if ($null -eq $parent -or -not $parent.CommandLine) { break }
+        $name = [string]$parent.Name
+        $commandLine = [string]$parent.CommandLine
+        $looksLikeProjectService = $false
+        if ($name -in @('php.exe', 'node.exe')) {
+            $looksLikeProjectService = ($commandLine -match $rootPattern) -or
+                ($commandLine -match '(?i)artisan\s+serve') -or
+                ($commandLine -match '(?i)next')
+        } elseif ($name -ieq 'cmd.exe') {
+            $looksLikeProjectService = ($commandLine -match '(?i)artisan\s+serve') -or
+                ($commandLine -match '(?i)npm(\.cmd)?\s+run\s+dev') -or
+                ($commandLine -match '(?i)npm-cli\.js') -or
+                ($commandLine -match '(?i)next\s+dev')
+        }
+        if (-not $looksLikeProjectService) { break }
+        $rootPid = [int]$parent.ProcessId
+        $info = $parent
+    }
+    return $rootPid
+}
+
+function Stop-ProjectService([string]$Label, [int]$ListenerPid) {
+    $rootPid = Get-ProjectProcessRoot $ListenerPid
+    Write-Step "Menghentikan $Label milik proyek ini (PID $rootPid)..."
+    & taskkill /PID $rootPid /T /F *> $null
+    return $rootPid
+}
+
+function Wait-PortFree([int]$Port, [int]$TimeoutSeconds = 15) {
+    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+    while ((Get-Date) -lt $deadline) {
+        if (Test-PortFree $Port) { return $true }
+        Start-Sleep -Milliseconds 400
+    }
+    return (Test-PortFree $Port)
+}
+
+function Test-HttpHealth([string]$Url, [int]$TimeoutSeconds = 3) {
+    try {
+        $response = Invoke-RestMethod -Uri $Url -TimeoutSec $TimeoutSeconds -ErrorAction Stop
+        return ($response.status -eq 'ok')
+    } catch {
+        return $false
+    }
+}
+
+# Baca log frontend untuk pesan Next "Another next dev server is already running"
+# dan ambil port instance yang sudah ada (agar diperlakukan sebagai kondisi
+# yang DITANGANI, bukan crash).
+function Get-NextServerFromLog([string]$LogPath) {
+    if (-not (Test-Path -LiteralPath $LogPath)) { return $null }
+    try {
+        $text = Get-Content -LiteralPath $LogPath -Raw -ErrorAction Stop
+        if ($text -notmatch 'Another next dev server is already running') { return $null }
+        $foundPort = 0
+        if ($text -match '(?m)(?:Local|appUrl|https?://)[^\d]*(?:127\.0\.0\.1|localhost):(\d+)') {
+            $foundPort = [int]$Matches[1]
+        }
+        $foundPid = 0
+        if ($text -match '(?m)^\s*-\s*PID:\s*(\d+)') {
+            $foundPid = [int]$Matches[1]
+        }
+        if ($foundPort -gt 0) {
+            return [pscustomobject]@{ Pid = $foundPid; Port = $foundPort }
+        }
+    } catch {
+    }
+    return $null
+}
+
 function Ensure-DockerRunning {
     & docker info *> $null
     if ($LASTEXITCODE -eq 0) {
@@ -113,10 +261,9 @@ foreach ($tool in @('php', 'composer', 'node', 'npm', 'docker')) {
     }
 }
 
-$BackendPort = Find-FreePort -StartPort 4242
-$FrontendPort = Find-FreePort -StartPort 4243 -Exclude @($BackendPort)
-
 if ($DryRun) {
+    $BackendPort = Find-FreePort -StartPort 4242
+    $FrontendPort = Find-FreePort -StartPort 4243 -Exclude @($BackendPort)
     Write-Step "DryRun OK. Port terpilih: backend=127.0.0.1:$BackendPort, frontend=127.0.0.1:$FrontendPort"
     exit 0
 }
@@ -189,67 +336,162 @@ try {
     Pop-Location
 }
 
+# ---------------------------------------------------------------------------
+# Deteksi dev server yang sudah berjalan untuk PROYEK INI, lalu putuskan
+# port dan proses mana yang perlu dijalankan (idempoten: aman dijalankan ulang).
+# ---------------------------------------------------------------------------
+Write-Step "Memeriksa dev server yang sudah berjalan untuk proyek ini..."
+$existingBackend = Get-ProjectBackendServer
+$existingFrontend = Get-ProjectFrontendServer
+
+$backendReused = $false
+$frontendReused = $false
+$BackendPort = 0
+$FrontendPort = 0
+
+if ($null -ne $existingBackend) {
+    if (Test-HttpHealth "http://127.0.0.1:$($existingBackend.Port)/api/v1/health") {
+        $BackendPort = [int]$existingBackend.Port
+        $backendReused = $true
+        Write-Step "Backend KONTER OS sudah berjalan (PID $($existingBackend.Pid), port $BackendPort) - dipakai ulang."
+    } else {
+        Write-Step "Backend lama milik proyek ini tidak sehat (PID $($existingBackend.Pid), port $($existingBackend.Port)) - dihentikan."
+        Stop-ProjectService -Label 'backend lama' -ListenerPid $existingBackend.Pid | Out-Null
+        Wait-PortFree -Port $existingBackend.Port | Out-Null
+    }
+}
+if (-not $backendReused) {
+    $BackendPort = Find-FreePort -StartPort 4242
+}
+
+if ($null -ne $existingFrontend) {
+    if ($backendReused -and (Test-HttpHealth "http://127.0.0.1:$($existingFrontend.Port)/api/v1/health")) {
+        $FrontendPort = [int]$existingFrontend.Port
+        $frontendReused = $true
+        Write-Step "Frontend KONTER OS sudah berjalan (PID $($existingFrontend.Pid), port $FrontendPort) - dipakai ulang."
+    } else {
+        Write-Step "Frontend lama milik proyek ini tidak sehat/tidak sinkron (PID $($existingFrontend.Pid), port $($existingFrontend.Port)) - dihentikan."
+        Stop-ProjectService -Label 'frontend lama' -ListenerPid $existingFrontend.Pid | Out-Null
+        Wait-PortFree -Port $existingFrontend.Port | Out-Null
+    }
+}
+if (-not $frontendReused) {
+    $FrontendPort = Find-FreePort -StartPort 4243 -Exclude @($BackendPort)
+}
+
 $BackendOrigin = "http://127.0.0.1:$BackendPort"
 $FrontendOrigin = "http://127.0.0.1:$FrontendPort"
 $StatefulDomains = "localhost,localhost:$FrontendPort,127.0.0.1,127.0.0.1:$BackendPort,127.0.0.1:$FrontendPort,::1"
 
-Write-Step "Menjalankan Backend Laravel di $BackendOrigin..."
-$backendProc = Start-Process -FilePath 'cmd.exe' `
-    -ArgumentList "/c set SANCTUM_STATEFUL_DOMAINS=$StatefulDomains&& set APP_URL=$FrontendOrigin&& set FRONTEND_URL=$FrontendOrigin&& php artisan serve --host=127.0.0.1 --port=$BackendPort" `
-    -WorkingDirectory $BackendDir `
-    -PassThru `
-    -NoNewWindow
+$logDir = Join-Path $Root 'artifacts\logs'
+New-Item -ItemType Directory -Force -Path $logDir | Out-Null
+$backendLog = Join-Path $logDir 'backend-dev.log'
+$frontendLog = Join-Path $logDir 'frontend-dev.log'
 
-Write-Step "Menjalankan Frontend Next.js di $FrontendOrigin (proxy -> $BackendOrigin)..."
-$frontendProc = Start-Process -FilePath 'cmd.exe' `
-    -ArgumentList "/c set BACKEND_ORIGIN=$BackendOrigin&& npm run dev -- -H 127.0.0.1 -p $FrontendPort" `
-    -WorkingDirectory $FrontendDir `
-    -PassThru `
-    -NoNewWindow
+$backendProc = $null
+$frontendProc = $null
 
-try {
+# ---------------------------------------------------------------------------
+# Jalankan hanya layanan yang belum berjalan. Dijalankan detached (cmd.exe
+# tersembunyi + redirection log) agar TETAP HIDUP setelah launcher selesai.
+# ---------------------------------------------------------------------------
+if (-not $backendReused) {
+    Write-Step "Menjalankan Backend Laravel di $BackendOrigin (log: $backendLog)..."
+    $env:SANCTUM_STATEFUL_DOMAINS = $StatefulDomains
+    $env:APP_URL = $FrontendOrigin
+    $env:FRONTEND_URL = $FrontendOrigin
+    try {
+        $backendProc = Start-Process -FilePath 'cmd.exe' `
+            -ArgumentList "/c php artisan serve --host=127.0.0.1 --port=$BackendPort > $backendLog 2>&1" `
+            -WorkingDirectory $BackendDir `
+            -PassThru `
+            -WindowStyle Hidden
+    } finally {
+        Remove-Item Env:\SANCTUM_STATEFUL_DOMAINS -ErrorAction SilentlyContinue
+        Remove-Item Env:\APP_URL -ErrorAction SilentlyContinue
+        Remove-Item Env:\FRONTEND_URL -ErrorAction SilentlyContinue
+    }
+}
+
+if (-not $frontendReused) {
+    Write-Step "Menjalankan Frontend Next.js di $FrontendOrigin (proxy -> $BackendOrigin, log: $frontendLog)..."
+    $env:BACKEND_ORIGIN = $BackendOrigin
+    try {
+        $frontendProc = Start-Process -FilePath 'cmd.exe' `
+            -ArgumentList "/c npm run dev -- -H 127.0.0.1 -p $FrontendPort > $frontendLog 2>&1" `
+            -WorkingDirectory $FrontendDir `
+            -PassThru `
+            -WindowStyle Hidden
+    } finally {
+        Remove-Item Env:\BACKEND_ORIGIN -ErrorAction SilentlyContinue
+    }
+}
+
+$ready = ($backendReused -and $frontendReused)
+$failure = $null
+
+if (-not $ready) {
     Write-Step "Menunggu server siap di $FrontendOrigin/api/v1/health..."
-    $ready = $false
-    $appDeadline = (Get-Date).AddSeconds(60)
-    while ((Get-Date) -lt $appDeadline) {
-        if ($backendProc.HasExited) { throw "Server backend berhenti mendadak (exit $($backendProc.ExitCode))." }
-        if ($frontendProc.HasExited) { throw "Server frontend berhenti mendadak (exit $($frontendProc.ExitCode))." }
+    $deadline = (Get-Date).AddSeconds(120)
+    while ((Get-Date) -lt $deadline) {
         try {
-            $resp = Invoke-RestMethod -Uri "$FrontendOrigin/api/v1/health" -TimeoutSec 2
-            if ($resp.status -eq 'ok') {
+            if ($null -ne $backendProc -and $backendProc.HasExited) {
+                if (Test-HttpHealth "$FrontendOrigin/api/v1/health") { $ready = $true; break }
+                $failure = "Server backend berhenti mendadak (exit $($backendProc.ExitCode)). Lihat log: $backendLog"
+                break
+            }
+            if ($null -ne $frontendProc -and $frontendProc.HasExited) {
+                # Next menolak start karena instance proyek ini sudah berjalan:
+                # ini kondisi yang DITANGANI (pakai instance yang ada), bukan crash.
+                $existingNext = Get-NextServerFromLog $frontendLog
+                if ($null -ne $existingNext -and (Test-HttpHealth "http://127.0.0.1:$($existingNext.Port)/api/v1/health")) {
+                    $FrontendPort = [int]$existingNext.Port
+                    $FrontendOrigin = "http://127.0.0.1:$FrontendPort"
+                    Write-Step "Next dev menolak start (instance proyek ini sudah ada di $FrontendOrigin) - instance tersebut dipakai ulang."
+                    $ready = $true
+                    break
+                }
+                if (Test-HttpHealth "$FrontendOrigin/api/v1/health") { $ready = $true; break }
+                $failure = "Server frontend berhenti mendadak (exit $($frontendProc.ExitCode)). Lihat log: $frontendLog"
+                break
+            }
+            if (Test-HttpHealth "$FrontendOrigin/api/v1/health") {
                 $ready = $true
                 break
             }
         } catch {
-            Start-Sleep -Seconds 1
+            $failure = $_.Exception.Message
+            break
         }
-    }
-
-    if (-not $ready) {
-        throw "Aplikasi tidak merespons healthcheck dalam 60 detik."
-    }
-
-    Write-Host ""
-    Write-Host "==================================================" -ForegroundColor Green
-    Write-Host "  KONTER OS SIAP DIGUNAKAN" -ForegroundColor Green
-    Write-Host "  Frontend : $FrontendOrigin" -ForegroundColor Green
-    Write-Host "  Backend  : $BackendOrigin" -ForegroundColor Green
-    Write-Host "  Tekan Ctrl+C di jendela ini untuk menghentikan." -ForegroundColor Yellow
-    Write-Host "==================================================" -ForegroundColor Green
-    Write-Host ""
-
-    if (-not $NoBrowser) {
-        Start-Process "$FrontendOrigin/login" | Out-Null
-    }
-
-    while (-not $backendProc.HasExited -and -not $frontendProc.HasExited) {
         Start-Sleep -Seconds 2
     }
-} finally {
-    Write-Step "Menghentikan server KONTER OS..."
+}
+
+if (-not $ready) {
+    if (-not $failure) {
+        $failure = "Aplikasi tidak merespons healthcheck dalam 120 detik di $FrontendOrigin/api/v1/health."
+    }
+    Write-Host "[GAGAL] $failure" -ForegroundColor Red
     foreach ($proc in @($frontendProc, $backendProc)) {
         if ($null -ne $proc -and -not $proc.HasExited) {
             & taskkill /PID $proc.Id /T /F *> $null
         }
     }
+    exit 1
 }
+
+Write-Host ""
+Write-Host "==================================================" -ForegroundColor Green
+Write-Host "  KONTER OS SIAP DIGUNAKAN" -ForegroundColor Green
+Write-Host "  Frontend : $FrontendOrigin" -ForegroundColor Green
+Write-Host "  Backend  : $BackendOrigin" -ForegroundColor Green
+Write-Host "  Log      : $logDir" -ForegroundColor Green
+Write-Host "  Berjalan di latar belakang. Launcher selesai." -ForegroundColor Yellow
+Write-Host "==================================================" -ForegroundColor Green
+Write-Host ""
+
+if (-not $NoBrowser) {
+    Start-Process "$FrontendOrigin/login" | Out-Null
+}
+
+exit 0

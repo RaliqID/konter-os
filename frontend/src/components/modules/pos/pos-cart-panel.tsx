@@ -48,6 +48,8 @@ export interface PosCartPanelProps {
   onQuickAdd: (product: PosProduct) => void;
   canSell: boolean;
   shiftMissing: boolean;
+  /** Alasan penonaktifan tombol bayar (mis. laci dipakai shift petugas lain). */
+  sellBlockedReason?: string | null;
 }
 
 export function PosCartPanel({
@@ -70,6 +72,7 @@ export function PosCartPanel({
   onQuickAdd,
   canSell,
   shiftMissing,
+  sellBlockedReason = null,
 }: PosCartPanelProps) {
   const [editingDiscountId, setEditingDiscountId] = useState<string | null>(null);
   const hasOpenDebt =
@@ -393,6 +396,7 @@ export function PosCartPanel({
             <button
               type="button"
               disabled={items.length === 0 || !canSell || shiftMissing}
+              title={shiftMissing ? sellBlockedReason ?? undefined : undefined}
               onClick={() => onOpenPayment("full")}
               className="btn-primary min-h-12 flex-1 text-base font-semibold active:scale-[0.98]"
             >
@@ -402,6 +406,7 @@ export function PosCartPanel({
             <button
               type="button"
               disabled={items.length === 0 || !canSell || shiftMissing}
+              title={shiftMissing ? sellBlockedReason ?? undefined : undefined}
               onClick={() => onOpenPayment("partial")}
               className="btn-secondary min-h-12 px-3 text-xs font-medium active:scale-[0.98]"
             >
